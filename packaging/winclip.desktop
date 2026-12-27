@@ -1,0 +1,21 @@
+[Desktop Entry]
+Name=Clipboard
+GenericName=Clipboard Settings
+Comment=Windows 11 Clipboard History, Emoji, GIF, Kaomoji & Symbols
+Exec=winclip settings
+Icon=winclip
+Terminal=false
+Type=Application
+Categories=Settings;Utility;
+Keywords=clipboard;history;emoji;kaomoji;symbols;paste;win+v;settings;
+StartupNotify=false
+StartupWMClass=io.github.winclip.App
+Actions=open-clipboard;open-emoji;
+
+[Desktop Action open-clipboard]
+Name=Open Clipboard History (Super+V)
+Exec=winclip toggle --tab clipboard
+
+[Desktop Action open-emoji]
+Name=Open Emoji & Symbols (Super+.)
+Exec=winclip toggle --tab emoji

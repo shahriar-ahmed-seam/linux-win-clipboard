@@ -1,0 +1,7 @@
+{
+  "uuid": "winclip@linux-win-clipboard",
+  "name": "WinClip Companion",
+  "description": "Native Wayland Meta.Selection capture, cursor-anchored positioning, and Clutter auto-paste bridge for WinClip (Windows 11 Clipboard for Linux).",
+  "shell-version": ["45", "46", "47", "48"],
+  "version": 1
+}

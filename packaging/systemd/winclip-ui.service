@@ -1,0 +1,15 @@
+[Unit]
+Description=WinClip Resident Windows 11 Clipboard UI
+PartOf=graphical-session.target
+After=graphical-session.target winclipd.service
+Wants=winclipd.service
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/winclip --hidden
+Restart=always
+RestartSec=1
+Environment=RUST_LOG=winclip=info
+
+[Install]
+WantedBy=graphical-session.target

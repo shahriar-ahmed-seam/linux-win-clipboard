@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <!-- Windows 11 Fluent Sky-Blue to Cobalt Board Gradient -->
+    <linearGradient id="boardGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#3CCBF4"/>
+      <stop offset="48%" stop-color="#0E8CE6"/>
+      <stop offset="100%" stop-color="#005FB8"/>
+    </linearGradient>
+    <!-- Soft Paper Card Gradient -->
+    <linearGradient id="paperGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#EDF5FC"/>
+    </linearGradient>
+    <!-- Metallic Fluent Clip Gradient -->
+    <linearGradient id="clipGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#E6F4FF"/>
+      <stop offset="55%" stop-color="#B9DEFA"/>
+      <stop offset="100%" stop-color="#7AB8EB"/>
+    </linearGradient>
+    <!-- Subtle Drop Shadows -->
+    <filter id="boardShadow" x="-15%" y="-10%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="8" stdDeviation="8" flood-color="#002B54" flood-opacity="0.32"/>
+    </filter>
+    <filter id="paperShadow" x="-15%" y="-10%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="4" stdDeviation="4" flood-color="#003970" flood-opacity="0.22"/>
+    </filter>
+    <filter id="clipShadow" x="-20%" y="-15%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="4" stdDeviation="3.5" flood-color="#002F5C" flood-opacity="0.28"/>
+    </filter>
+  </defs>
+
+  <!-- Outer Fluent Clipboard Body -->
+  <rect x="38" y="42" width="180" height="196" rx="28" fill="url(#boardGrad)" filter="url(#boardShadow)"/>
+  <!-- Subtle Top Rim Highlight -->
+  <rect x="40" y="44" width="176" height="192" rx="26" fill="none" stroke="#FFFFFF" stroke-opacity="0.24" stroke-width="2"/>
+
+  <!-- Layered Paper Sheet Inside Clipboard -->
+  <rect x="60" y="68" width="136" height="148" rx="14" fill="url(#paperGrad)" filter="url(#paperShadow)"/>
+
+  <!-- Clean Text Lines & Highlight Pill Representing History Cards -->
+  <rect x="78" y="102" width="100" height="13" rx="6.5" fill="#0078D4"/>
+  <rect x="78" y="128" width="100" height="11" rx="5.5" fill="#9BC8ED"/>
+  <rect x="78" y="152" width="84" height="11" rx="5.5" fill="#B5D7F3"/>
+  <rect x="78" y="176" width="60" height="11" rx="5.5" fill="#C9E3F8"/>
+
+  <!-- Pinned Accent Badge Dot on Bottom-Right of Sheet -->
+  <circle cx="164" cy="182" r="14" fill="#0078D4"/>
+  <path d="M159 177 L169 177 L167.5 182 L170 185 L158 185 L160.5 182 Z M164 185 L164 190"
+        fill="#FFFFFF" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Top Metallic Fluent Clip -->
+  <g filter="url(#clipShadow)">
+    <path d="M108 38 C108 24 148 24 148 38 L148 44 L108 44 Z" fill="url(#clipGrad)"/>
+    <circle cx="128" cy="36" r="6.5" fill="#0E8CE6"/>
+    <rect x="86" y="38" width="84" height="34" rx="12" fill="url(#clipGrad)"/>
+    <rect x="87" y="39" width="82" height="32" rx="11" fill="none" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="1.5"/>
+  </g>
+</svg>

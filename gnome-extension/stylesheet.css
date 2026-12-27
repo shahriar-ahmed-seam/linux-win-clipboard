@@ -1,0 +1,608 @@
+/* WinClip — Locked 360×440 px Windows 11 Fluent Overlay Stylesheet (GNOME Shell St) */
+
+.winclip-backdrop {
+    background-color: transparent;
+}
+
+/* ==================== OUTER FLYOUT (STRICTLY LOCKED 360 × 440 px; 358 × 438 INNER) ==================== */
+.winclip-panel {
+    width: 360px;
+    min-width: 360px;
+    max-width: 360px;
+    height: 440px;
+    min-height: 440px;
+    max-height: 440px;
+    border-radius: 8px;
+    padding: 0;
+}
+
+.winclip-dark .winclip-panel {
+    background-color: rgba(32, 32, 32, 0.96);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
+    color: #F3F3F3;
+}
+
+.winclip-light .winclip-panel {
+    background-color: rgba(243, 243, 243, 0.98);
+    border: 1px solid rgba(0, 0, 0, 0.09);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+    color: #1B1B1B;
+}
+
+/* ==================== TOP DRAG BAR (FIXED 358 × 24 px) ==================== */
+.winclip-top-chrome {
+    width: 358px;
+    height: 24px;
+    padding: 0 2px;
+}
+
+.winclip-drag-pill {
+    width: 32px;
+    height: 4px;
+    border-radius: 2px;
+}
+
+.winclip-dark .winclip-drag-pill {
+    background-color: rgba(255, 255, 255, 0.42);
+}
+
+.winclip-light .winclip-drag-pill {
+    background-color: rgba(0, 0, 0, 0.30);
+}
+
+.winclip-close-btn {
+    width: 28px;
+    height: 24px;
+    border-radius: 4px;
+    padding: 0;
+}
+
+.winclip-dark .winclip-close-btn:hover {
+    background-color: rgba(255, 255, 255, 0.08);
+}
+
+.winclip-light .winclip-close-btn:hover {
+    background-color: rgba(0, 0, 0, 0.06);
+}
+
+/* ==================== TOP 6-TAB STRIP (FIXED 358 × 40 px: 11 + 6×56 + 11) ==================== */
+.winclip-nav-bar {
+    width: 358px;
+    height: 40px;
+    padding: 4px 11px 4px 11px;
+    spacing: 0px;
+}
+
+.winclip-nav-btn {
+    width: 56px;
+    min-width: 56px;
+    max-width: 56px;
+    height: 32px;
+    border-radius: 4px;
+    padding: 3px 0 0 0;
+}
+
+.winclip-dark .winclip-nav-btn:hover {
+    background-color: rgba(255, 255, 255, 0.06);
+}
+
+.winclip-light .winclip-nav-btn:hover {
+    background-color: rgba(0, 0, 0, 0.05);
+}
+
+.winclip-nav-indicator {
+    width: 16px;
+    height: 3px;
+    border-radius: 2px;
+    margin-top: 3px;
+    background-color: transparent;
+}
+
+.winclip-dark .winclip-nav-indicator-active {
+    background-color: #60CDFF;
+}
+.winclip-light .winclip-nav-indicator-active {
+    background-color: #0067C0;
+}
+
+/* ==================== SCROLL VIEWPORT + AUTO-HIDING 2px INDICATOR PILL ==================== */
+.winclip-scroll {
+    width: 358px;
+    padding: 0;
+}
+
+.winclip-scroll-pill {
+    width: 2px;
+    border-radius: 1px;
+}
+
+.winclip-dark .winclip-scroll-pill {
+    background-color: rgba(255, 255, 255, 0.45);
+}
+
+.winclip-light .winclip-scroll-pill {
+    background-color: rgba(0, 0, 0, 0.36);
+}
+
+/* ==================== CLIPBOARD HEADER ROW (FIXED 358 × 38 px) ==================== */
+.winclip-header {
+    width: 358px;
+    height: 38px;
+    padding: 0 12px;
+}
+
+.winclip-header-title {
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.winclip-clear-btn {
+    font-size: 12px;
+    border-radius: 4px;
+    padding: 0 10px;
+    height: 28px;
+}
+
+.winclip-dark .winclip-clear-btn {
+    background-color: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    color: #F3F3F3;
+}
+.winclip-dark .winclip-clear-btn:hover {
+    background-color: rgba(255, 255, 255, 0.12);
+}
+
+.winclip-light .winclip-clear-btn {
+    background-color: #FFFFFF;
+    border: 1px solid rgba(0, 0, 0, 0.12);
+    color: #1B1B1B;
+}
+.winclip-light .winclip-clear-btn:hover {
+    background-color: #F8F8F8;
+}
+
+.winclip-clear-btn:insensitive {
+    opacity: 0.4;
+}
+
+/* ==================== SEARCH ROW (FIXED 358 × 40 px) ==================== */
+.winclip-search-wrap {
+    width: 358px;
+    height: 40px;
+    padding: 0 12px 8px 12px;
+    spacing: 6px;
+}
+
+.winclip-search-entry {
+    border-radius: 4px;
+    padding: 4px 10px;
+    font-size: 13px;
+    height: 32px;
+}
+
+.winclip-dark .winclip-search-entry {
+    background-color: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    border-bottom: 2px solid #60CDFF;
+    color: #F3F3F3;
+    caret-color: #F3F3F3;
+    selection-background-color: #0078D4;
+    selected-color: #FFFFFF;
+}
+
+.winclip-light .winclip-search-entry {
+    background-color: #FFFFFF;
+    border: 1px solid rgba(0, 0, 0, 0.10);
+    border-bottom: 2px solid #0067C0;
+    color: #1B1B1B;
+    caret-color: #1B1B1B;
+    selection-background-color: #0067C0;
+    selected-color: #FFFFFF;
+}
+
+/* ==================== CLIPBOARD CARDS (STRICTLY 334 px WIDE; INSET RINGS = ZERO CLIPPING) ==================== */
+.winclip-cards-box {
+    width: 358px;
+    padding: 4px 12px 12px 12px;
+    spacing: 6px;
+}
+
+.winclip-card {
+    width: 334px;
+    min-width: 334px;
+    max-width: 334px;
+    border: none;
+    border-radius: 6px;
+    padding: 10px 8px 10px 12px;
+    min-height: 56px;
+}
+
+.winclip-card-image {
+    min-height: 104px;
+}
+
+.winclip-dark .winclip-card {
+    background-color: rgba(255, 255, 255, 0.055);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+}
+.winclip-dark .winclip-card:hover {
+    background-color: rgba(255, 255, 255, 0.09);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+.winclip-dark .winclip-card-selected,
+.winclip-dark .winclip-card-selected:hover {
+    background-color: rgba(255, 255, 255, 0.075);
+    box-shadow: inset 0 0 0 2px #FFFFFF;
+}
+
+.winclip-light .winclip-card {
+    background-color: #FFFFFF;
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+}
+.winclip-light .winclip-card:hover {
+    background-color: #FAFAFA;
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14);
+}
+.winclip-light .winclip-card-selected,
+.winclip-light .winclip-card-selected:hover {
+    background-color: #FFFFFF;
+    box-shadow: inset 0 0 0 2px #0067C0;
+}
+
+.winclip-card-content {
+    width: 278px;
+    max-width: 278px;
+}
+
+.winclip-card-text {
+    font-size: 13.5px;
+    line-height: 18px;
+    max-width: 274px;
+    max-height: 56px;
+}
+
+.winclip-dark .winclip-card-text {
+    color: #F3F3F3;
+}
+.winclip-light .winclip-card-text {
+    color: #1A1A1A;
+}
+
+.winclip-card-thumb {
+    border-radius: 4px;
+}
+.winclip-dark .winclip-card-thumb {
+    border: 1px solid rgba(255, 255, 255, 0.10);
+}
+.winclip-light .winclip-card-thumb {
+    border: 1px solid rgba(0, 0, 0, 0.09);
+}
+
+.winclip-color-swatch {
+    width: 18px;
+    height: 18px;
+    border-radius: 4px;
+    border: 1px solid rgba(128, 128, 128, 0.45);
+    margin-right: 8px;
+}
+
+.winclip-card-actions {
+    width: 32px;
+    min-width: 32px;
+    max-width: 32px;
+}
+
+.winclip-card-action-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: 4px;
+    padding: 0;
+}
+
+.winclip-dark .winclip-card-action-btn:hover {
+    background-color: rgba(255, 255, 255, 0.10);
+}
+
+.winclip-light .winclip-card-action-btn:hover {
+    background-color: rgba(0, 0, 0, 0.06);
+}
+
+/* ==================== THREE-DOT CONTEXT MENU ==================== */
+.winclip-context-menu {
+    border-radius: 8px;
+    padding: 4px;
+    spacing: 2px;
+    width: 158px;
+}
+
+.winclip-dark .winclip-context-menu {
+    background-color: #2C2C2C;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.52);
+}
+
+.winclip-light .winclip-context-menu {
+    background-color: #FFFFFF;
+    border: 1px solid rgba(0, 0, 0, 0.11);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.16);
+}
+
+.winclip-menu-row {
+    border-radius: 4px;
+    padding: 6px 10px;
+    font-size: 13px;
+    text-align: left;
+}
+
+.winclip-dark .winclip-menu-row {
+    color: #F3F3F3;
+}
+.winclip-dark .winclip-menu-row:hover {
+    background-color: rgba(255, 255, 255, 0.09);
+}
+
+.winclip-light .winclip-menu-row {
+    color: #1B1B1B;
+}
+.winclip-light .winclip-menu-row:hover {
+    background-color: rgba(0, 0, 0, 0.06);
+}
+
+/* ==================== EMPTY / OFF STATES ==================== */
+.winclip-empty-box {
+    width: 334px;
+    padding: 28px 20px;
+    spacing: 10px;
+}
+
+.winclip-empty-title {
+    font-size: 17px;
+    font-weight: 700;
+    text-align: center;
+}
+
+.winclip-empty-desc {
+    font-size: 13px;
+    text-align: center;
+}
+.winclip-dark .winclip-empty-desc {
+    color: #B8B8B8;
+}
+.winclip-light .winclip-empty-desc {
+    color: #555555;
+}
+
+.winclip-primary-btn {
+    border-radius: 4px;
+    padding: 7px 26px;
+    font-size: 13.5px;
+    font-weight: 500;
+}
+.winclip-dark .winclip-primary-btn {
+    background-color: #60CDFF;
+    color: #000000;
+}
+.winclip-dark .winclip-primary-btn:hover {
+    background-color: #7AD6FF;
+}
+.winclip-light .winclip-primary-btn {
+    background-color: #0067C0;
+    color: #FFFFFF;
+}
+.winclip-light .winclip-primary-btn:hover {
+    background-color: #005A9E;
+}
+
+/* ==================== LOCKED GRIDS (NEVER OVERFLOW 334px INNER WIDTH!) ==================== */
+.winclip-grid-box {
+    width: 358px;
+    padding: 4px 12px 10px 12px;
+    spacing: 4px;
+}
+
+.winclip-grid-box-kaomoji {
+    width: 358px;
+    padding: 4px 12px 10px 12px;
+    spacing: 6px;
+}
+
+.winclip-grid-box-gif {
+    width: 358px;
+    padding: 4px 12px 10px 12px;
+    spacing: 8px;
+}
+
+.winclip-grid-row {
+    width: 334px;
+    spacing: 4px;
+}
+
+.winclip-grid-row-kaomoji {
+    width: 334px;
+    spacing: 6px;
+}
+
+.winclip-grid-row-gif {
+    width: 334px;
+    spacing: 8px;
+}
+
+.winclip-emoji-btn {
+    width: 38px;
+    min-width: 38px;
+    max-width: 38px;
+    height: 38px;
+    min-height: 38px;
+    max-height: 38px;
+    border-radius: 4px;
+    font-size: 22px;
+    text-align: center;
+    padding: 0;
+}
+.winclip-dark .winclip-emoji-btn:hover {
+    background-color: rgba(255, 255, 255, 0.10);
+}
+.winclip-light .winclip-emoji-btn:hover {
+    background-color: rgba(0, 0, 0, 0.06);
+}
+
+.winclip-kaomoji-btn {
+    width: 107px;
+    min-width: 107px;
+    max-width: 107px;
+    height: 36px;
+    min-height: 36px;
+    max-height: 36px;
+    border-radius: 4px;
+    font-size: 12.5px;
+    padding: 0 4px;
+    border: none;
+}
+.winclip-dark .winclip-kaomoji-btn {
+    background-color: rgba(255, 255, 255, 0.055);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+    color: #F2F2F2;
+}
+.winclip-dark .winclip-kaomoji-btn:hover {
+    background-color: rgba(255, 255, 255, 0.12);
+}
+.winclip-light .winclip-kaomoji-btn {
+    background-color: #FFFFFF;
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+    color: #1B1B1B;
+}
+.winclip-light .winclip-kaomoji-btn:hover {
+    background-color: #F0F0F0;
+}
+
+.winclip-symbol-btn {
+    width: 38px;
+    min-width: 38px;
+    max-width: 38px;
+    height: 38px;
+    min-height: 38px;
+    max-height: 38px;
+    border-radius: 4px;
+    font-size: 16px;
+    text-align: center;
+    padding: 0;
+    border: none;
+}
+.winclip-dark .winclip-symbol-btn {
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+    color: #F2F2F2;
+}
+.winclip-dark .winclip-symbol-btn:hover {
+    background-color: rgba(255, 255, 255, 0.10);
+}
+.winclip-light .winclip-symbol-btn {
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.07);
+    color: #1B1B1B;
+}
+.winclip-light .winclip-symbol-btn:hover {
+    background-color: rgba(0, 0, 0, 0.06);
+}
+
+.winclip-gif-btn {
+    width: 163px;
+    min-width: 163px;
+    max-width: 163px;
+    height: 96px;
+    min-height: 96px;
+    max-height: 96px;
+    border-radius: 4px;
+    padding: 0;
+    border: none;
+}
+.winclip-dark .winclip-gif-btn {
+    background-color: rgba(255, 255, 255, 0.06);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09);
+    color: #B0B0B0;
+}
+.winclip-dark .winclip-gif-btn:hover {
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.32);
+}
+.winclip-light .winclip-gif-btn {
+    background-color: #E8E8E8;
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.09);
+    color: #555555;
+}
+.winclip-light .winclip-gif-btn:hover {
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.28);
+}
+
+.winclip-gif-placeholder {
+    font-size: 11px;
+    padding: 0 8px;
+}
+
+.winclip-skin-btn {
+    width: 34px;
+    min-width: 34px;
+    max-width: 34px;
+    height: 32px;
+    border-radius: 4px;
+    font-size: 16px;
+    padding: 0;
+}
+.winclip-dark .winclip-skin-btn:hover {
+    background-color: rgba(255, 255, 255, 0.09);
+}
+.winclip-light .winclip-skin-btn:hover {
+    background-color: rgba(0, 0, 0, 0.06);
+}
+
+/* ==================== STICKY CATEGORY BAR (FIXED 358 × 36 px) ==================== */
+.winclip-cat-bar {
+    width: 358px;
+    height: 36px;
+    padding: 4px 11px;
+    spacing: 2px;
+}
+.winclip-dark .winclip-cat-bar {
+    border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+.winclip-light .winclip-cat-bar {
+    border-top: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+.winclip-cat-btn {
+    height: 28px;
+    border-radius: 4px;
+    padding: 0 2px;
+    font-size: 12px;
+    text-align: center;
+}
+.winclip-dark .winclip-cat-btn {
+    color: #CCCCCC;
+}
+.winclip-dark .winclip-cat-btn:hover {
+    background-color: rgba(255, 255, 255, 0.08);
+}
+.winclip-dark .winclip-cat-btn-active {
+    background-color: rgba(255, 255, 255, 0.14);
+    color: #FFFFFF;
+}
+.winclip-light .winclip-cat-btn {
+    color: #444444;
+}
+.winclip-light .winclip-cat-btn:hover {
+    background-color: rgba(0, 0, 0, 0.06);
+}
+.winclip-light .winclip-cat-btn-active {
+    background-color: rgba(0, 0, 0, 0.10);
+    color: #000000;
+}
+
+.winclip-section-label {
+    font-size: 12px;
+    font-weight: 600;
+    padding: 6px 2px 3px 2px;
+}
+.winclip-dark .winclip-section-label {
+    color: #A8A8A8;
+}
+.winclip-light .winclip-section-label {
+    color: #606060;
+}
