@@ -26,7 +26,8 @@ jobs:
             libxtst-dev \
             pkg-config \
             python3-gi \
-            gir1.2-gdkpixbuf-2.0
+            gir1.2-gdkpixbuf-2.0 \
+            librsvg2-common
 
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable

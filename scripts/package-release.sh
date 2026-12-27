@@ -28,15 +28,18 @@ cp packaging/systemd/* "$STAGE_DIR/packaging/systemd/"
 cp packaging/icons/winclip.svg "$STAGE_DIR/packaging/icons/"
 cp scripts/uninstall.sh LICENSE README.md "$STAGE_DIR/"
 
-# Rasterize crisp PNG icons into bundle so zero-dependency install works even without librsvg
-python3 - "$ROOT_DIR/packaging/icons/winclip.svg" "$STAGE_DIR/packaging/icons" << 'PYEOF'
+# Rasterize crisp PNG icons into bundle (with fallback to committed assets/logo.png if librsvg2-common is absent)
+python3 - "$ROOT_DIR/packaging/icons/winclip.svg" "$ROOT_DIR/assets/logo.png" "$STAGE_DIR/packaging/icons" << 'PYEOF'
 import sys, os
-svg_path, out_dir = sys.argv[1], sys.argv[2]
+svg_path, png_fallback, out_dir = sys.argv[1], sys.argv[2], sys.argv[3]
 import gi
 gi.require_version('GdkPixbuf', '2.0')
 from gi.repository import GdkPixbuf
 for sz in (256, 128, 64, 48):
-    pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(svg_path, sz, sz, True)
+    try:
+        pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(svg_path, sz, sz, True)
+    except Exception:
+        pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(png_fallback, sz, sz, True)
     pb.savev(os.path.join(out_dir, f"winclip-{sz}.png"), "png", [], [])
 PYEOF
 
