@@ -11,15 +11,21 @@ const DAEMON_BUS = 'io.github.winclip.Daemon';
 const DAEMON_PATH = '/io/github/winclip/Daemon';
 const DAEMON_IFACE = 'io.github.winclip.Daemon';
 
-// Outer flyout: exact Windows 11 360 × 440 DIPs (with 1px border => 358 × 438 inner box)
+// Exact Windows 11 360 × 440 DIPs — ALL heights & positions snapped to multiples of 4px so
+// every clip edge lands on an exact integer physical pixel at 100%, 125%, 150%, and 200% scaling!
 export const PANEL_W = 360;
 export const PANEL_H = 440;
-const INNER_W = PANEL_W - 2; // 358 px exact (zero right clipping!)
-const INNER_H = PANEL_H - 2; // 438 px exact (zero bottom clipping!)
-const CONTENT_W = 334;       // 12px left + 334px content + 12px right = 358px exact!
-const TOP_CHROME_H = 24;
-const NAV_BAR_H = 40;
-const BODY_H = INNER_H - TOP_CHROME_H - NAV_BAR_H; // 374 px exact!
+const CONTENT_W = 334;       // 12px left + 334px content + 14px right gutter = 360px exact
+const TOP_CHROME_H = 24;     // 24 × 1.25 = 30.0 px
+const NAV_BAR_H = 40;        // 40 × 1.25 = 50.0 px  (y = 64 => 80.0 px)
+const HEADER_H = 40;         // 40 × 1.25 = 50.0 px  (y = 104 => 130.0 px)
+const SEARCH_H = 40;         // 40 × 1.25 = 50.0 px
+const CAT_BAR_H = 36;        // 36 × 1.25 = 45.0 px  (y = 404 => 505.0 px)
+const BODY_H = PANEL_H - TOP_CHROME_H - NAV_BAR_H; // 376 px exact (376 × 1.25 = 470.0 px)
+
+function snap4(v) {
+    return Math.round(v / 4) * 4;
+}
 
 const TABS = [
     { id: 'recent', tip: 'Most recently used' },
@@ -61,6 +67,7 @@ const SYMBOL_CATS = [
     { key: 'latin', label: 'é' },
     { key: 'geometric', label: '◆' },
     { key: 'math', label: '±' },
+    { key: 'language', label: 'Ω' },
     { key: 'supplemental', label: '⌘' },
 ];
 
@@ -69,10 +76,10 @@ const SYMBOL_CATS = [
  *
  * - Mounted on `Main.uiGroup` (NOT `addTopChrome` with `trackFullscreen`), so pressing the Super key
  *   to open/close Activities Overview NEVER revives a closed clipboard.
- * - Strictly locked 358×438 inner geometry (`360×440` outer with 1px border) so switching modes or
- *   scrolling NEVER shifts or clips any border or grid column (even at 125%/150% fractional scaling).
- * - Uses `St.PolicyType.EXTERNAL` + click-through auto-hiding 2px scroll indicator pill so GNOME's
- *   theme `StScrollBar` never conflicts with or breaks layout around the right edge.
+ * - All panel coordinates and internal band boundaries are exact multiples of 4px (`border: none` +
+ *   inset border shadow) so fractional scaling (125%/150%) NEVER produces subpixel scissor bleeds.
+ * - Scroll view is painted BEFORE opaque header/search/category bands and triggers `_panel.queue_redraw()`
+ *   on scroll, eliminating GNOME Wayland partial-damage ghost artifacts on borders completely.
  */
 export class OverlayUi {
     constructor({ caretTracker, onPasteStored, onPasteText, onPasteGif, onOpenSettings }) {
@@ -116,8 +123,6 @@ export class OverlayUi {
     }
 
     _buildUi() {
-        // Full-stage transparent backdrop catches outside clicks + modal keyboard focus.
-        // Added directly to Main.uiGroup (NOT addTopChrome) so Overview/Super key NEVER toggles visibility!
         this._backdrop = new St.Widget({
             style_class: 'winclip-backdrop winclip-dark',
             reactive: true,
@@ -149,7 +154,7 @@ export class OverlayUi {
             const [ex, ey] = event.get_coords();
             const nx = Math.max(0, Math.min(ex - this._dragOffsetX, global.stage.width - PANEL_W));
             const ny = Math.max(0, Math.min(ey - this._dragOffsetY, global.stage.height - PANEL_H));
-            this._panel.set_position(Math.round(nx), Math.round(ny));
+            this._panel.set_position(snap4(nx), snap4(ny));
             return Clutter.EVENT_STOP;
         });
 
@@ -163,10 +168,9 @@ export class OverlayUi {
 
         this._backdrop.connect('key-press-event', (_actor, event) => this._onKeyPress(event));
 
-        // Strictly locked 360 × 440 px outer panel (358 × 438 inner) with clip_to_allocation
-        this._panel = new St.BoxLayout({
+        // Strictly locked 360 × 440 px panel (zero outer border offset; inset shadow paints 1px border)
+        this._panel = new St.Widget({
             style_class: 'winclip-panel',
-            vertical: true,
             reactive: true,
             width: PANEL_W,
             height: PANEL_H,
@@ -174,12 +178,25 @@ export class OverlayUi {
         });
         this._backdrop.add_child(this._panel);
 
-        // 1. Fixed Top Drag Bar (358 × 24 px)
+        // Fixed Body Viewport mounted FIRST at y = 64 (painted underneath top chrome/nav for zero bleed)
+        this._body = new St.Widget({
+            style_class: 'winclip-body',
+            x: 0,
+            y: TOP_CHROME_H + NAV_BAR_H,
+            width: PANEL_W,
+            height: BODY_H,
+            clip_to_allocation: true,
+        });
+        this._panel.add_child(this._body);
+
+        // 1. Fixed Top Drag Bar (360 × 24 px, opaque, painted AFTER body)
         const topChrome = new St.Widget({
             style_class: 'winclip-top-chrome',
             layout_manager: new Clutter.BinLayout(),
             reactive: true,
-            width: INNER_W,
+            x: 0,
+            y: 0,
+            width: PANEL_W,
             height: TOP_CHROME_H,
             clip_to_allocation: true,
         });
@@ -214,10 +231,12 @@ export class OverlayUi {
         });
         this._panel.add_child(topChrome);
 
-        // 2. Fixed 6-Icon Top Tab Strip (358 × 40 px: 11px pad + 6 × 56px + 11px pad = 358px exact!)
+        // 2. Fixed 6-Icon Top Tab Strip (360 × 40 px at y = 24, opaque, painted AFTER body)
         const navBar = new St.BoxLayout({
             style_class: 'winclip-nav-bar',
-            width: INNER_W,
+            x: 0,
+            y: TOP_CHROME_H,
+            width: PANEL_W,
             height: NAV_BAR_H,
             clip_to_allocation: true,
         });
@@ -249,14 +268,16 @@ export class OverlayUi {
         }
         this._panel.add_child(navBar);
 
-        // 3. Fixed Body Viewport (358 × 374 px, strictly clipped)
-        this._body = new St.BoxLayout({
-            vertical: true,
-            width: INNER_W,
-            height: BODY_H,
-            clip_to_allocation: true,
+        // Crisp 1px click-through outer border overlay always painted on top
+        this._borderFrame = new St.Widget({
+            style_class: 'winclip-border-frame',
+            reactive: false,
+            x: 0,
+            y: 0,
+            width: PANEL_W,
+            height: PANEL_H,
         });
-        this._panel.add_child(this._body);
+        this._panel.add_child(this._borderFrame);
 
         Main.uiGroup.add_child(this._backdrop);
     }
@@ -267,7 +288,6 @@ export class OverlayUi {
         this._themeSigIds.push(this._ifaceSettings.connect('changed::gtk-theme', apply));
         this._applyTheme();
 
-        // If Activities Overview opens while popup is visible, dismiss popup cleanly
         this._overviewShowingId = Main.overview.connect('showing', () => {
             if (this._visible) {
                 this.hide();
@@ -295,6 +315,7 @@ export class OverlayUi {
         this._backdrop.remove_style_class_name('winclip-dark');
         this._backdrop.remove_style_class_name('winclip-light');
         this._backdrop.add_style_class_name(dark ? 'winclip-dark' : 'winclip-light');
+        this._panel.queue_redraw();
     }
 
     isVisible() {
@@ -321,33 +342,40 @@ export class OverlayUi {
 
         this._backdrop.set_size(global.stage.width, global.stage.height);
         Main.uiGroup.set_child_above_sibling(this._backdrop, null);
+        this._applyTheme();
+
+        const pos = this._caretTracker.resolvePopupOrigin(
+            this._targetWindow,
+            PANEL_W,
+            PANEL_H,
+            this._settings.open_near_cursor !== false
+        );
+        this._panel.set_size(PANEL_W, PANEL_H);
+        this._panel.set_position(snap4(pos.x), snap4(pos.y));
+
+        this._backdrop.show();
+        this._visible = true;
+
+        if (!this._grab) {
+            this._grab = Main.pushModal(this._backdrop, {
+                actionMode: Shell.ActionMode.POPUP,
+            });
+        }
+        global.stage.set_key_focus(this._backdrop);
+        this._selectTab(this._activeTab);
 
         this._daemonCall('GetSettings', null, '(s)', json => {
-            if (showGen !== this._renderGen) return;
+            if (!this._visible || showGen > this._renderGen) return;
             try {
-                this._settings = JSON.parse(json);
-            } catch (_e) { /* keep defaults */ }
-            this._applyTheme();
-
-            const pos = this._caretTracker.resolvePopupOrigin(
-                this._targetWindow,
-                PANEL_W,
-                PANEL_H,
-                this._settings.open_near_cursor !== false
-            );
-            this._panel.set_size(PANEL_W, PANEL_H);
-            this._panel.set_position(pos.x, pos.y);
-
-            this._backdrop.show();
-            this._visible = true;
-
-            if (!this._grab) {
-                this._grab = Main.pushModal(this._backdrop, {
-                    actionMode: Shell.ActionMode.POPUP,
-                });
-            }
-            global.stage.set_key_focus(this._backdrop);
-            this._selectTab(this._activeTab);
+                const fresh = JSON.parse(json);
+                const themeChanged = fresh.theme_mode !== this._settings.theme_mode;
+                const enabledChanged = fresh.history_enabled !== this._settings.history_enabled;
+                this._settings = fresh;
+                if (themeChanged) this._applyTheme();
+                if (enabledChanged && this._activeTab === 'clipboard') {
+                    this._renderClipboardTab();
+                }
+            } catch (_e) { /* keep current */ }
         });
     }
 
@@ -421,16 +449,22 @@ export class OverlayUi {
                 this._renderClipboardTab();
                 break;
         }
+        this._panel.queue_redraw();
     }
 
     /**
-     * Scroll container using `St.PolicyType.EXTERNAL` (zero GNOME `StScrollBar` layout bugs!)
-     * paired with a click-through, auto-hiding 2px Fluent scroll indicator pill inside the right gutter.
+     * Scroll area placed at exact multiple-of-4 (x=0, y=yPx, width=360, height=heightPx).
+     * Mounted BEFORE opaque header/search/category bands in `_body` and triggers
+     * `this._panel.queue_redraw()` on every scroll change so Mutter NEVER leaves stale
+     * fractional-scaling ghost pixels on neighboring borders.
      */
-    _makeScrollArea(heightPx, contentBox) {
+    _makeScrollArea(yPx, heightPx, contentBox) {
         const container = new St.Widget({
+            style_class: 'winclip-scroll-container',
             layout_manager: new Clutter.BinLayout(),
-            width: INNER_W,
+            x: 0,
+            y: yPx,
+            width: PANEL_W,
             height: heightPx,
             clip_to_allocation: true,
         });
@@ -441,7 +475,7 @@ export class OverlayUi {
             vscrollbar_policy: St.PolicyType.EXTERNAL,
             enable_mouse_scrolling: false,
             reactive: true,
-            width: INNER_W,
+            width: PANEL_W,
             height: heightPx,
             x_expand: true,
             y_expand: true,
@@ -450,10 +484,9 @@ export class OverlayUi {
         scroll.set_child ? scroll.set_child(contentBox) : scroll.add_actor(contentBox);
         container.add_child(scroll);
 
-        // Click-through 2px floating scroll indicator inside the 12px right margin (0px layout impact)
         const trackLayer = new St.Widget({
             reactive: false,
-            width: INNER_W,
+            width: PANEL_W,
             height: heightPx,
             x_expand: true,
             y_expand: true,
@@ -464,7 +497,7 @@ export class OverlayUi {
             reactive: false,
             width: 2,
             height: 32,
-            x: INNER_W - 5,
+            x: PANEL_W - 6,
             y: 4,
             opacity: 0,
         });
@@ -473,7 +506,6 @@ export class OverlayUi {
 
         const getAdj = () => scroll.vadjustment || scroll.get_vscroll_bar?.()?.get_adjustment?.();
 
-        // Explicit wheel & two-finger touchpad scroll handler (100% reliable with PolicyType.EXTERNAL)
         scroll.connect('scroll-event', (_actor, event) => {
             if (event.is_pointer_emulated?.()) {
                 return Clutter.EVENT_STOP;
@@ -500,7 +532,9 @@ export class OverlayUi {
             if (delta !== 0) {
                 const cur = Number.isNaN(adj.value) ? 0 : adj.value;
                 const maxVal = Math.max(0, (adj.upper || 0) - (adj.page_size || heightPx));
-                adj.set_value(Math.max(0, Math.min(maxVal, cur + delta)));
+                const next = Math.round(Math.max(0, Math.min(maxVal, cur + delta)));
+                adj.set_value(next);
+                this._panel.queue_redraw();
             }
             return Clutter.EVENT_STOP;
         });
@@ -510,6 +544,8 @@ export class OverlayUi {
 
         const updatePill = reveal => {
             if (destroyed) return;
+            // Force full-panel damage rect on scroll ticks so Mutter clears any subpixel edge cleanly
+            this._panel.queue_redraw();
             const adj = getAdj();
             if (!adj) return;
             const upper = adj.upper || 0;
@@ -525,7 +561,7 @@ export class OverlayUi {
             const ratio = Math.max(0, Math.min(1, (adj.value || 0) / maxScroll));
             const pillY = trackPad + Math.round(ratio * (trackH - pillH));
             pill.set_size(2, pillH);
-            pill.set_position(INNER_W - 5, pillY);
+            pill.set_position(PANEL_W - 6, pillY);
 
             if (reveal) {
                 pill.remove_all_transitions();
@@ -572,7 +608,7 @@ export class OverlayUi {
         return { container, scroll };
     }
 
-    /* ==================== CLIPBOARD TAB (38 + 336 = 374 px) ==================== */
+    /* ==================== CLIPBOARD TAB (40 + 336 = 376 px; w/ search: 40 + 40 + 296 = 376 px) ==================== */
     _renderClipboardTab(searchQuery = '') {
         this._renderGen += 1;
         this._body.destroy_all_children();
@@ -585,11 +621,26 @@ export class OverlayUi {
             return;
         }
 
-        // Fixed 38px Header ("Clipboard" + "Clear all")
+        const scrollY = this._searchOpen ? (HEADER_H + SEARCH_H) : HEADER_H;
+        const scrollH = BODY_H - scrollY; // 336 or 296 px exact
+
+        // 1. Mount scroll FIRST so opaque header/search paint cleanly OVER any top clip edge
+        const cardsBox = new St.BoxLayout({
+            style_class: 'winclip-cards-box',
+            vertical: true,
+            width: PANEL_W,
+        });
+        const { container, scroll } = this._makeScrollArea(scrollY, scrollH, cardsBox);
+        this._clipScroll = scroll;
+        this._body.add_child(container);
+
+        // 2. Mount opaque Header (y = 0..40) AFTER scroll
         const header = new St.BoxLayout({
             style_class: 'winclip-header',
-            width: INNER_W,
-            height: 38,
+            x: 0,
+            y: 0,
+            width: PANEL_W,
+            height: HEADER_H,
             clip_to_allocation: true,
         });
         const title = new St.Label({
@@ -613,14 +664,14 @@ export class OverlayUi {
         header.add_child(clearBtn);
         this._body.add_child(header);
 
-        let scrollH = BODY_H - 38; // 336 px exact
-
         if (this._searchOpen) {
-            scrollH -= 40; // 296 px exact
             const wrap = new St.BoxLayout({
                 style_class: 'winclip-search-wrap',
-                width: INNER_W,
-                height: 40,
+                x: 0,
+                y: HEADER_H,
+                width: PANEL_W,
+                height: SEARCH_H,
+                clip_to_allocation: true,
             });
             const entry = new St.Entry({
                 style_class: 'winclip-search-entry',
@@ -644,15 +695,6 @@ export class OverlayUi {
                 return GLib.SOURCE_REMOVE;
             });
         }
-
-        const cardsBox = new St.BoxLayout({
-            style_class: 'winclip-cards-box',
-            vertical: true,
-            width: INNER_W,
-        });
-        const { container, scroll } = this._makeScrollArea(scrollH, cardsBox);
-        this._clipScroll = scroll;
-        this._body.add_child(container);
 
         this._loadClipboardItems(searchQuery, cardsBox, clearBtn);
     }
@@ -692,14 +734,11 @@ export class OverlayUi {
                         style_class: 'winclip-empty-title',
                         x_align: Clutter.ActorAlign.CENTER,
                     }));
-                    const desc = new St.Label({
-                        text: "You'll see your clipboard history here once you've copied something.",
-                        style_class: 'winclip-empty-desc',
-                        x_align: Clutter.ActorAlign.CENTER,
-                    });
-                    desc.clutter_text.line_wrap = true;
-                    emptyBox.add_child(desc);
+                    emptyBox.add_child(this._makeWrappedDesc(
+                        "You'll see your clipboard history here once you've copied something."
+                    ));
                     cardsBox.add_child(emptyBox);
+                    this._panel.queue_redraw();
                     return;
                 }
 
@@ -711,6 +750,7 @@ export class OverlayUi {
                     this._cardActors.push(card);
                 });
                 this._updateCardSelection(false);
+                this._panel.queue_redraw();
             }
         );
     }
@@ -738,7 +778,6 @@ export class OverlayUi {
             const scale = Math.min(266 / w, 96 / h, 1);
             const tw = Math.max(48, Math.round(w * scale));
             const th = Math.max(48, Math.round(h * scale));
-            // Valid numeric St background-size (zero CSS parser warnings!)
             const thumb = new St.Bin({
                 style_class: 'winclip-card-thumb',
                 style: `width: ${tw}px; height: ${th}px; background-image: url("file://${imgPath}"); background-size: ${tw}px ${th}px;`,
@@ -895,7 +934,7 @@ export class OverlayUi {
         const [ax, ay] = anchorActor.get_transformed_position();
         const mx = Math.max(8, Math.min(ax - 130, global.stage.width - 170));
         const my = Math.max(8, Math.min(ay + 28, global.stage.height - 180));
-        menu.set_position(Math.round(mx), Math.round(my));
+        menu.set_position(snap4(mx), snap4(my));
 
         this._backdrop.add_child(menu);
         this._contextMenu = menu;
@@ -913,7 +952,9 @@ export class OverlayUi {
         const box = new St.BoxLayout({
             style_class: 'winclip-empty-box',
             vertical: true,
-            width: INNER_W,
+            x: 0,
+            y: 0,
+            width: PANEL_W,
             height: BODY_H,
             x_align: Clutter.ActorAlign.CENTER,
             y_align: Clutter.ActorAlign.CENTER,
@@ -924,13 +965,9 @@ export class OverlayUi {
             style_class: 'winclip-empty-title',
             x_align: Clutter.ActorAlign.CENTER,
         }));
-        const desc = new St.Label({
-            text: 'See all your copied items in one place!\nTurn on clipboard history now.',
-            style_class: 'winclip-empty-desc',
-            x_align: Clutter.ActorAlign.CENTER,
-        });
-        desc.clutter_text.line_wrap = true;
-        box.add_child(desc);
+        box.add_child(this._makeWrappedDesc(
+            'See all your copied items in one place!\nTurn on clipboard history now.'
+        ));
 
         const turnOnBtn = new St.Button({
             label: 'Turn on',
@@ -952,6 +989,19 @@ export class OverlayUi {
         return makeFluentIcon('smiling-clipboard', w, h, () => this._isDarkMode());
     }
 
+    _makeWrappedDesc(text) {
+        const desc = new St.Label({
+            text,
+            style_class: 'winclip-empty-desc',
+            width: 280,
+            x_align: Clutter.ActorAlign.CENTER,
+        });
+        desc.clutter_text.line_wrap = true;
+        desc.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
+        desc.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
+        return desc;
+    }
+
     _activateClipboardItem(item, plainOnly, allowAutoPaste) {
         const autoPaste = allowAutoPaste && (this._settings.auto_paste !== false);
         const targetWin = this._targetWindow;
@@ -962,7 +1012,7 @@ export class OverlayUi {
             '(as)',
             mimes => {
                 if (this._settings.move_pasted_to_top) {
-                    this._daemonCall('TouchItem', new GLib.Variant('(x)', [item.id]), '(b)', () => { });
+                    this._daemonCall('TouchItem', new GLib.Variant('(x)', [item.id]), '(b)', () => {});
                 }
                 this.hide();
                 this._onPasteStored(item.id, mimes, Boolean(plainOnly), targetWin, autoPaste);
@@ -973,20 +1023,31 @@ export class OverlayUi {
     _activateQuickText(kind, text, label = '') {
         const autoPaste = this._settings.auto_paste !== false;
         const targetWin = this._targetWindow;
-        this._daemonCall('RecordRecent', new GLib.Variant('(sss)', [kind, text, label]), null, () => { });
+        this._daemonCall('RecordRecent', new GLib.Variant('(sss)', [kind, text, label]), null, () => {});
         this.hide();
         this._onPasteText(text, targetWin, autoPaste, true);
     }
 
-    /* ==================== RECENT TAB (38 + 336 = 374 px) ==================== */
+    /* ==================== RECENT TAB (40 + 336 = 376 px) ==================== */
     _renderRecentTab() {
         const gen = ++this._renderGen;
         this._body.destroy_all_children();
 
+        const box = new St.BoxLayout({
+            style_class: 'winclip-grid-box',
+            vertical: true,
+            width: PANEL_W,
+        });
+        const { container } = this._makeScrollArea(HEADER_H, BODY_H - HEADER_H, box);
+        this._body.add_child(container);
+
         const header = new St.BoxLayout({
             style_class: 'winclip-header',
-            width: INNER_W,
-            height: 38,
+            x: 0,
+            y: 0,
+            width: PANEL_W,
+            height: HEADER_H,
+            clip_to_allocation: true,
         });
         header.add_child(new St.Label({
             text: 'Most recently used',
@@ -996,18 +1057,10 @@ export class OverlayUi {
         }));
         this._body.add_child(header);
 
-        const box = new St.BoxLayout({
-            style_class: 'winclip-grid-box',
-            vertical: true,
-            width: INNER_W,
-        });
-        const { container } = this._makeScrollArea(BODY_H - 38, box);
-        this._body.add_child(container);
-
         this._daemonCall('ListRecent', new GLib.Variant('(su)', ['all', 40]), '(s)', json => {
             if (gen !== this._renderGen || !this._visible) return;
             let recents = [];
-            try { recents = JSON.parse(json); } catch (_e) { }
+            try { recents = JSON.parse(json); } catch (_e) {}
 
             const emojis = recents.filter(r => r.kind === 'emoji').map(r => r.value);
             const emojiShow = emojis.length > 0
@@ -1042,18 +1095,31 @@ export class OverlayUi {
                     this._activateQuickText('symbol', s, '');
                 });
             }
+            this._panel.queue_redraw();
         });
     }
 
-    /* ==================== EMOJI TAB (40 + 298 + 36 = 374 px) ==================== */
+    /* ==================== EMOJI TAB (40 + 300 + 36 = 376 px) ==================== */
     _renderEmojiTab() {
         this._renderGen += 1;
         this._body.destroy_all_children();
 
+        // 1. Mount Scroll FIRST (y = 40..340) so opaque search (y = 0..40) & catBar (y = 340..376) paint OVER edges
+        const gridBox = new St.BoxLayout({
+            style_class: 'winclip-grid-box',
+            vertical: true,
+            width: PANEL_W,
+        });
+        const { container, scroll } = this._makeScrollArea(SEARCH_H, BODY_H - SEARCH_H - CAT_BAR_H, gridBox);
+        this._body.add_child(container);
+
+        // 2. Opaque Search Row (y = 0..40)
         const wrap = new St.BoxLayout({
             style_class: 'winclip-search-wrap',
-            width: INNER_W,
-            height: 40,
+            x: 0,
+            y: 0,
+            width: PANEL_W,
+            height: SEARCH_H,
             clip_to_allocation: true,
         });
         const entry = new St.Entry({
@@ -1073,18 +1139,13 @@ export class OverlayUi {
         wrap.add_child(skinBtn);
         this._body.add_child(wrap);
 
-        const gridBox = new St.BoxLayout({
-            style_class: 'winclip-grid-box',
-            vertical: true,
-            width: INNER_W,
-        });
-        const { container, scroll } = this._makeScrollArea(BODY_H - 40 - 36, gridBox);
-        this._body.add_child(container);
-
+        // 3. Opaque Sticky Category Bar (y = 340..376)
         const catBar = new St.BoxLayout({
             style_class: 'winclip-cat-bar',
-            width: INNER_W,
-            height: 36,
+            x: 0,
+            y: BODY_H - CAT_BAR_H,
+            width: PANEL_W,
+            height: CAT_BAR_H,
             clip_to_allocation: true,
         });
         const catBtns = new Map();
@@ -1107,7 +1168,7 @@ export class OverlayUi {
                 json => {
                     if (gen !== this._renderGen || !this._visible) return;
                     let list = [];
-                    try { list = JSON.parse(json); } catch (_e) { }
+                    try { list = JSON.parse(json); } catch (_e) {}
                     gridBox.destroy_all_children();
                     (scroll.vadjustment || scroll.get_vadjustment?.())?.set_value(0);
                     this._appendButtonGrid(
@@ -1119,6 +1180,7 @@ export class OverlayUi {
                         38,
                         (g, i) => this._activateQuickText('emoji', g, list[i]?.name || '')
                     );
+                    this._panel.queue_redraw();
                 }
             );
         };
@@ -1144,7 +1206,7 @@ export class OverlayUi {
             const next = ((this._settings.emoji_skin_tone || 0) + 1) % SKIN_SWATCHES.length;
             this._settings.emoji_skin_tone = next;
             skinBtn.set_label(SKIN_SWATCHES[next]);
-            this._daemonCall('SetEmojiSkinTone', new GLib.Variant('(y)', [next]), '(b)', () => { });
+            this._daemonCall('SetEmojiSkinTone', new GLib.Variant('(y)', [next]), '(b)', () => {});
             load();
         });
 
@@ -1159,15 +1221,25 @@ export class OverlayUi {
         });
     }
 
-    /* ==================== KAOMOJI TAB (40 + 298 + 36 = 374 px) ==================== */
+    /* ==================== KAOMOJI TAB (40 + 300 + 36 = 376 px) ==================== */
     _renderKaomojiTab() {
         this._renderGen += 1;
         this._body.destroy_all_children();
 
+        const gridBox = new St.BoxLayout({
+            style_class: 'winclip-grid-box-kaomoji',
+            vertical: true,
+            width: PANEL_W,
+        });
+        const { container, scroll } = this._makeScrollArea(SEARCH_H, BODY_H - SEARCH_H - CAT_BAR_H, gridBox);
+        this._body.add_child(container);
+
         const wrap = new St.BoxLayout({
             style_class: 'winclip-search-wrap',
-            width: INNER_W,
-            height: 40,
+            x: 0,
+            y: 0,
+            width: PANEL_W,
+            height: SEARCH_H,
             clip_to_allocation: true,
         });
         const entry = new St.Entry({
@@ -1180,18 +1252,12 @@ export class OverlayUi {
         wrap.add_child(entry);
         this._body.add_child(wrap);
 
-        const gridBox = new St.BoxLayout({
-            style_class: 'winclip-grid-box-kaomoji',
-            vertical: true,
-            width: INNER_W,
-        });
-        const { container, scroll } = this._makeScrollArea(BODY_H - 40 - 36, gridBox);
-        this._body.add_child(container);
-
         const catBar = new St.BoxLayout({
             style_class: 'winclip-cat-bar',
-            width: INNER_W,
-            height: 36,
+            x: 0,
+            y: BODY_H - CAT_BAR_H,
+            width: PANEL_W,
+            height: CAT_BAR_H,
             clip_to_allocation: true,
         });
         const catBtns = new Map();
@@ -1213,7 +1279,7 @@ export class OverlayUi {
                 json => {
                     if (gen !== this._renderGen || !this._visible) return;
                     let list = [];
-                    try { list = JSON.parse(json); } catch (_e) { }
+                    try { list = JSON.parse(json); } catch (_e) {}
                     gridBox.destroy_all_children();
                     (scroll.vadjustment || scroll.get_vadjustment?.())?.set_value(0);
                     this._appendButtonGrid(
@@ -1227,6 +1293,7 @@ export class OverlayUi {
                         'winclip-grid-row-kaomoji',
                         true
                     );
+                    this._panel.queue_redraw();
                 }
             );
         };
@@ -1260,15 +1327,25 @@ export class OverlayUi {
         });
     }
 
-    /* ==================== SYMBOLS TAB (40 + 298 + 36 = 374 px) ==================== */
+    /* ==================== SYMBOLS TAB (40 + 300 + 36 = 376 px, 7 categories) ==================== */
     _renderSymbolsTab() {
         this._renderGen += 1;
         this._body.destroy_all_children();
 
+        const gridBox = new St.BoxLayout({
+            style_class: 'winclip-grid-box',
+            vertical: true,
+            width: PANEL_W,
+        });
+        const { container, scroll } = this._makeScrollArea(SEARCH_H, BODY_H - SEARCH_H - CAT_BAR_H, gridBox);
+        this._body.add_child(container);
+
         const wrap = new St.BoxLayout({
             style_class: 'winclip-search-wrap',
-            width: INNER_W,
-            height: 40,
+            x: 0,
+            y: 0,
+            width: PANEL_W,
+            height: SEARCH_H,
             clip_to_allocation: true,
         });
         const entry = new St.Entry({
@@ -1281,18 +1358,12 @@ export class OverlayUi {
         wrap.add_child(entry);
         this._body.add_child(wrap);
 
-        const gridBox = new St.BoxLayout({
-            style_class: 'winclip-grid-box',
-            vertical: true,
-            width: INNER_W,
-        });
-        const { container, scroll } = this._makeScrollArea(BODY_H - 40 - 36, gridBox);
-        this._body.add_child(container);
-
         const catBar = new St.BoxLayout({
             style_class: 'winclip-cat-bar',
-            width: INNER_W,
-            height: 36,
+            x: 0,
+            y: BODY_H - CAT_BAR_H,
+            width: PANEL_W,
+            height: CAT_BAR_H,
             clip_to_allocation: true,
         });
         const catBtns = new Map();
@@ -1314,7 +1385,7 @@ export class OverlayUi {
                 json => {
                     if (gen !== this._renderGen || !this._visible) return;
                     let list = [];
-                    try { list = JSON.parse(json); } catch (_e) { }
+                    try { list = JSON.parse(json); } catch (_e) {}
                     gridBox.destroy_all_children();
                     (scroll.vadjustment || scroll.get_vadjustment?.())?.set_value(0);
                     this._appendButtonGrid(
@@ -1326,6 +1397,7 @@ export class OverlayUi {
                         38,
                         (g, i) => this._activateQuickText('symbol', g, list[i]?.name || '')
                     );
+                    this._panel.queue_redraw();
                 }
             );
         };
@@ -1334,7 +1406,7 @@ export class OverlayUi {
             const b = new St.Button({
                 label: c.label,
                 style_class: 'winclip-cat-btn',
-                width: 54,
+                width: 46,
                 height: 28,
             });
             b.connect('clicked', () => {
@@ -1358,15 +1430,25 @@ export class OverlayUi {
         });
     }
 
-    /* ==================== GIF TAB (40 + 334 = 374 px, 2 cols × 163×96 PNG frames) ==================== */
+    /* ==================== GIF TAB (40 + 336 = 376 px, 2 cols × 163×96 PNG frames) ==================== */
     _renderGifTab() {
         this._renderGen += 1;
         this._body.destroy_all_children();
 
+        const gridBox = new St.BoxLayout({
+            style_class: 'winclip-grid-box-gif',
+            vertical: true,
+            width: PANEL_W,
+        });
+        const { container, scroll } = this._makeScrollArea(SEARCH_H, BODY_H - SEARCH_H, gridBox);
+        this._body.add_child(container);
+
         const wrap = new St.BoxLayout({
             style_class: 'winclip-search-wrap',
-            width: INNER_W,
-            height: 40,
+            x: 0,
+            y: 0,
+            width: PANEL_W,
+            height: SEARCH_H,
             clip_to_allocation: true,
         });
         const entry = new St.Entry({
@@ -1378,14 +1460,6 @@ export class OverlayUi {
         });
         wrap.add_child(entry);
         this._body.add_child(wrap);
-
-        const gridBox = new St.BoxLayout({
-            style_class: 'winclip-grid-box-gif',
-            vertical: true,
-            width: INNER_W,
-        });
-        const { container, scroll } = this._makeScrollArea(BODY_H - 40, gridBox);
-        this._body.add_child(container);
 
         const search = () => {
             const gen = ++this._renderGen;
@@ -1403,7 +1477,7 @@ export class OverlayUi {
                 json => {
                     if (gen !== this._renderGen || !this._visible) return;
                     let resp = { configured: false, items: [] };
-                    try { resp = JSON.parse(json); } catch (_e) { }
+                    try { resp = JSON.parse(json); } catch (_e) {}
                     gridBox.destroy_all_children();
 
                     if (!resp.configured) {
@@ -1417,13 +1491,9 @@ export class OverlayUi {
                             style_class: 'winclip-empty-title',
                             x_align: Clutter.ActorAlign.CENTER,
                         }));
-                        const desc = new St.Label({
-                            text: 'Add a free Klipy or GIPHY API key in Clipboard Settings to search and paste GIFs.',
-                            style_class: 'winclip-empty-desc',
-                            x_align: Clutter.ActorAlign.CENTER,
-                        });
-                        desc.clutter_text.line_wrap = true;
-                        setupBox.add_child(desc);
+                        setupBox.add_child(this._makeWrappedDesc(
+                            'Add a free Klipy or GIPHY API key in Clipboard Settings to search and paste GIFs.'
+                        ));
                         const btn = new St.Button({
                             label: 'Open Settings',
                             style_class: 'winclip-primary-btn',
@@ -1435,16 +1505,16 @@ export class OverlayUi {
                         });
                         setupBox.add_child(btn);
                         gridBox.add_child(setupBox);
+                        this._panel.queue_redraw();
                         return;
                     }
 
                     const gifs = resp.items || [];
                     if (gifs.length === 0) {
-                        gridBox.add_child(new St.Label({
-                            text: resp.error ? `Error: ${resp.error}` : 'No GIFs found.',
-                            style_class: 'winclip-empty-desc',
-                            x_align: Clutter.ActorAlign.CENTER,
-                        }));
+                        gridBox.add_child(this._makeWrappedDesc(
+                            resp.error ? `Error: ${resp.error}` : 'No GIFs found.'
+                        ));
+                        this._panel.queue_redraw();
                         return;
                     }
 
@@ -1471,7 +1541,6 @@ export class OverlayUi {
                                 clip_to_allocation: true,
                             });
 
-                            // Rust downloads & rasterizes a crisp 164×96 PNG frame for St.ThemeNode!
                             this._daemonCall(
                                 'DownloadGif',
                                 new GLib.Variant('(ss)', [`prev_${gif.id}`, gif.preview_url]),
@@ -1482,6 +1551,7 @@ export class OverlayUi {
                                     btn.set_style(
                                         `background-image: url("file://${localPath}"); background-size: 163px 96px;`
                                     );
+                                    this._panel.queue_redraw();
                                 }
                             );
 
@@ -1492,7 +1562,7 @@ export class OverlayUi {
                                     'RecordRecent',
                                     new GLib.Variant('(sss)', ['gif', gif.full_url, gif.title || '']),
                                     null,
-                                    () => { }
+                                    () => {}
                                 );
                                 this._daemonCall(
                                     'DownloadGif',
@@ -1512,6 +1582,7 @@ export class OverlayUi {
                         }
                         gridBox.add_child(row);
                     }
+                    this._panel.queue_redraw();
                 }
             );
         };
@@ -1644,12 +1715,13 @@ export class OverlayUi {
                 const cur = adj.value || 0;
                 const page = adj.page_size || 336;
                 if (top < cur) {
-                    adj.set_value(Math.max(0, top));
+                    adj.set_value(Math.max(0, Math.round(top)));
                 } else if (bottom > cur + page) {
-                    adj.set_value(Math.min(adj.upper - page, bottom - page));
+                    adj.set_value(Math.round(Math.min(adj.upper - page, bottom - page)));
                 }
             }
         }
+        this._panel.queue_redraw();
     }
 
     _appendButtonGrid(

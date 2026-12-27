@@ -55,14 +55,14 @@ Press **`Super + V`** for Clipboard History or **`Super + .`** / **`Super + ;`**
   <img src="assets/modes-showcase.png" alt="WinClip Emoji, GIF, Kaomoji, and Symbols Modes" width="100%" />
 </div>
 
-| Mode | What You Get |
-| --- | --- |
-| **Recent** | Quick access to your most recently used emojis, kaomoji, and symbols |
-| **Emoji** | Full searchable Unicode emoji picker with persistent skin tone selector & category bar |
-| **GIF** | Search & paste animated GIFs directly (powered by free Klipy or GIPHY API key) |
-| **Kaomoji** | Curated searchable kaomoji library organized across 8 expressive categories |
-| **Symbols** | Currency, math, Greek, arrows, punctuation, geometric, and technical symbols |
-| **Clipboard** | Unlimited rich text, plain text, HTML, images/screenshots, files, and hex color history |
+| Mode | Built-In Library | What You Get |
+| --- | --- | --- |
+| **Recent** | Dynamic MRU | Quick access to your most recently used emojis, kaomoji, and symbols |
+| **Emoji** | **1,706 emojis** (9 categories) | Full searchable Unicode emoji picker with 6 skin tone modifiers & category bar |
+| **GIF** | Live search | Search & paste animated GIFs directly (powered by free Klipy or GIPHY API key) |
+| **Kaomoji** | **414 kaomoji** (8 categories) | Full Windows 11-style searchable kaomoji collection (Classic, Happy, Greeting, Cute, Sad, Angry, Love, Animals) |
+| **Symbols** | **1,465 symbols** (7 categories) | Complete Windows 11 symbol set: General Punctuation (193), Currency (53), Latin (230), Geometric & Arrows (366), Math (278), Language / Greek & Cyrillic (152), and Supplemental (193) |
+| **Clipboard** | Unlimited (SQLite WAL) | Rich text, plain text, HTML, images/screenshots, files, and hex color history with instant full-text search |
 
 ---
 
@@ -80,7 +80,7 @@ curl -fsSL https://raw.githubusercontent.com/shahriar-ahmed-seam/linux-win-clipb
 
 ### Option 2: Debian / Ubuntu / Pop!_OS / Linux Mint (`.deb`)
 
-Download `winclip_1.0.0_amd64.deb` from the [Latest Release](https://github.com/shahriar-ahmed-seam/linux-win-clipboard/releases/latest), then run:
+Download the latest `winclip_*_amd64.deb` from the [Latest Release](https://github.com/shahriar-ahmed-seam/linux-win-clipboard/releases/latest), then run:
 
 ```bash
 sudo apt install ./winclip_*_amd64.deb
