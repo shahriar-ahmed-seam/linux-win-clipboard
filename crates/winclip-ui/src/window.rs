@@ -216,13 +216,14 @@ impl MainPanel {
         let active_tab = Rc::new(Cell::new(PanelTab::Clipboard));
         let on_settings_synced: Rc<RefCell<Option<Box<dyn Fn(bool)>>>> = Rc::new(RefCell::new(None));
 
-        // Hide callback shared across tabs
+        // Hide callback for Clipboard History tab; non-Clipboard pickers stay open for multi-insert!
         let win_for_hide = window.downgrade();
         let on_hide_and_paste: Rc<dyn Fn()> = Rc::new(move || {
             if let Some(w) = win_for_hide.upgrade() {
                 w.hide();
             }
         });
+        let on_keep_open_paste: Rc<dyn Fn()> = Rc::new(|| {});
 
         // Placeholder late-bound callbacks via weak self
         let self_slot: Rc<RefCell<Option<Rc<Self>>>> = Rc::new(RefCell::new(None));
@@ -254,15 +255,15 @@ impl MainPanel {
             on_hide_and_paste.clone(),
             on_settings_changed.clone(),
         );
-        let recent_view = RecentView::new(daemon.clone(), on_hide_and_paste.clone());
-        let emoji_view = EmojiView::new(daemon.clone(), on_hide_and_paste.clone());
+        let recent_view = RecentView::new(daemon.clone(), on_keep_open_paste.clone());
+        let emoji_view = EmojiView::new(daemon.clone(), on_keep_open_paste.clone());
         let gif_view = GifView::new(
             daemon.clone(),
-            on_hide_and_paste.clone(),
+            on_keep_open_paste.clone(),
             on_open_settings.clone(),
         );
-        let kaomoji_view = KaomojiView::new(daemon.clone(), on_hide_and_paste.clone());
-        let symbols_view = SymbolsView::new(daemon.clone(), on_hide_and_paste.clone());
+        let kaomoji_view = KaomojiView::new(daemon.clone(), on_keep_open_paste.clone());
+        let symbols_view = SymbolsView::new(daemon.clone(), on_keep_open_paste.clone());
 
         stack.add_named(&recent_view.root, PanelTab::Recent.stack_name());
         stack.add_named(&emoji_view.root, PanelTab::Emoji.stack_name());

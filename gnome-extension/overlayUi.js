@@ -105,6 +105,8 @@ export class OverlayUi {
         this._selectedIdx = 0;
         this._cardActors = [];
         this._clipScroll = null;
+        this._clipCardsBox = null;
+        this._clipClearBtn = null;
         this._contextMenu = null;
         this._searchOpen = false;
         this._emojiCat = 'smileys';
@@ -383,6 +385,9 @@ export class OverlayUi {
         this._renderGen += 1;
         this._closeContextMenu();
         this._dragging = false;
+        this._clipCardsBox = null;
+        this._clipClearBtn = null;
+        this._clipScroll = null;
         if (this._grab) {
             Main.popModal(this._grab);
             this._grab = null;
@@ -391,9 +396,35 @@ export class OverlayUi {
         this._visible = false;
     }
 
+    /**
+     * Temporarily release modal keyboard grab while keeping the picker panel visibly open,
+     * so Emoji / GIF / Kaomoji / Symbols clicks paste directly into the active app without closing.
+     */
+    releaseModalForPaste() {
+        const hadGrab = Boolean(this._grab);
+        if (this._grab) {
+            Main.popModal(this._grab);
+            this._grab = null;
+        }
+        return hadGrab;
+    }
+
+    /**
+     * Re-acquire modal keyboard grab after an in-place paste completes (if panel is still open).
+     */
+    restoreModalAfterPaste() {
+        if (!this._visible) return;
+        if (!this._grab) {
+            this._grab = Main.pushModal(this._backdrop, {
+                actionMode: Shell.ActionMode.POPUP,
+            });
+        }
+        global.stage.set_key_focus(this._backdrop);
+    }
+
     refreshIfVisible() {
-        if (this._visible && this._activeTab === 'clipboard' && !this._searchOpen) {
-            this._renderClipboardTab();
+        if (this._visible && this._activeTab === 'clipboard' && this._clipCardsBox) {
+            this._reloadClipboardItems();
         }
     }
 
@@ -420,6 +451,11 @@ export class OverlayUi {
         this._searchOpen = false;
         this._selectedIdx = 0;
         this._clipScroll = null;
+        this._clipCardsBox = null;
+        this._clipClearBtn = null;
+        if (this._visible && !this._grab) {
+            this.restoreModalAfterPaste();
+        }
 
         for (const [id, ind] of this._navIndicators.entries()) {
             if (id === tabId) {
@@ -632,6 +668,7 @@ export class OverlayUi {
         });
         const { container, scroll } = this._makeScrollArea(scrollY, scrollH, cardsBox);
         this._clipScroll = scroll;
+        this._clipCardsBox = cardsBox;
         this._body.add_child(container);
 
         // 2. Mount opaque Header (y = 0..40) AFTER scroll
@@ -654,10 +691,11 @@ export class OverlayUi {
             style_class: 'winclip-clear-btn',
             y_align: Clutter.ActorAlign.CENTER,
         });
+        this._clipClearBtn = clearBtn;
         clearBtn.connect('clicked', () => {
             this._daemonCall('ClearUnpinned', null, '(u)', () => {
                 if (!this._visible) return;
-                this._renderClipboardTab(this._clipSearchEntry ? this._clipSearchEntry.get_text() : '');
+                this._reloadClipboardItems();
             });
         });
         header.add_child(title);
@@ -683,7 +721,7 @@ export class OverlayUi {
             });
             entry.clutter_text.connect('text-changed', () => {
                 this._selectedIdx = 0;
-                this._loadClipboardItems(entry.get_text(), cardsBox, clearBtn);
+                this._reloadClipboardItems();
             });
             wrap.add_child(entry);
             this._body.add_child(wrap);
@@ -696,17 +734,23 @@ export class OverlayUi {
             });
         }
 
-        this._loadClipboardItems(searchQuery, cardsBox, clearBtn);
+        this._reloadClipboardItems(searchQuery);
     }
 
-    _loadClipboardItems(query, cardsBox, clearBtn) {
+    _reloadClipboardItems(explicitQuery = null) {
+        if (!this._visible || this._activeTab !== 'clipboard' || !this._clipCardsBox) return;
+        const query = explicitQuery !== null
+            ? explicitQuery
+            : (this._clipSearchEntry ? this._clipSearchEntry.get_text() : '');
+        const cardsBox = this._clipCardsBox;
+        const clearBtn = this._clipClearBtn;
         const gen = ++this._renderGen;
         this._daemonCall(
             'ListItems',
             new GLib.Variant('(suu)', [query || '', 100, 0]),
             '(s)',
             json => {
-                if (gen !== this._renderGen || !this._visible) return;
+                if (gen !== this._renderGen || !this._visible || cardsBox !== this._clipCardsBox) return;
 
                 let items = [];
                 try {
@@ -718,22 +762,28 @@ export class OverlayUi {
                 cardsBox.destroy_all_children();
 
                 const hasUnpinned = items.some(i => !i.pinned);
-                clearBtn.reactive = hasUnpinned;
-                clearBtn.opacity = hasUnpinned ? 255 : 105;
+                if (clearBtn) {
+                    clearBtn.reactive = hasUnpinned;
+                    clearBtn.opacity = hasUnpinned ? 255 : 105;
+                }
 
                 if (items.length === 0) {
                     const emptyBox = new St.BoxLayout({
                         style_class: 'winclip-empty-box',
                         vertical: true,
+                        width: CONTENT_W,
                         x_align: Clutter.ActorAlign.CENTER,
                         y_align: Clutter.ActorAlign.CENTER,
                     });
                     emptyBox.add_child(this._makeSmilingClipboard(64, 72));
-                    emptyBox.add_child(new St.Label({
+                    const emptyTitle = new St.Label({
                         text: 'Nothing here',
                         style_class: 'winclip-empty-title',
+                        width: CONTENT_W,
                         x_align: Clutter.ActorAlign.CENTER,
-                    }));
+                    });
+                    emptyTitle.clutter_text.line_alignment = Pango.Alignment.CENTER;
+                    emptyBox.add_child(emptyTitle);
                     emptyBox.add_child(this._makeWrappedDesc(
                         "You'll see your clipboard history here once you've copied something."
                     ));
@@ -745,7 +795,7 @@ export class OverlayUi {
                 this._selectedIdx = Math.min(this._selectedIdx, items.length - 1);
 
                 items.forEach((item, idx) => {
-                    const card = this._buildClipboardCard(item, idx, cardsBox, clearBtn);
+                    const card = this._buildClipboardCard(item, idx);
                     cardsBox.add_child(card);
                     this._cardActors.push(card);
                 });
@@ -755,7 +805,7 @@ export class OverlayUi {
         );
     }
 
-    _buildClipboardCard(item, idx, cardsBox, clearBtn) {
+    _buildClipboardCard(item, idx) {
         const card = new St.BoxLayout({
             style_class: item.kind === 'image' ? 'winclip-card winclip-card-image' : 'winclip-card',
             reactive: true,
@@ -864,22 +914,18 @@ export class OverlayUi {
         pinBtn.connect('clicked', () => {
             this._daemonCall('TogglePin', new GLib.Variant('(x)', [item.id]), '(b)', () => {
                 if (!this._visible) return;
-                this._loadClipboardItems(
-                    this._clipSearchEntry ? this._clipSearchEntry.get_text() : '',
-                    cardsBox,
-                    clearBtn
-                );
+                this._reloadClipboardItems();
             });
         });
 
         moreBtn.connect('clicked', () => {
-            this._openContextMenu(item, moreBtn, cardsBox, clearBtn);
+            this._openContextMenu(item, moreBtn);
         });
 
         return card;
     }
 
-    _openContextMenu(item, anchorActor, cardsBox, clearBtn) {
+    _openContextMenu(item, anchorActor) {
         this._closeContextMenu();
 
         const menu = new St.BoxLayout({
@@ -909,21 +955,13 @@ export class OverlayUi {
         addRow(item.pinned ? 'Unpin' : 'Pin', () => {
             this._daemonCall('TogglePin', new GLib.Variant('(x)', [item.id]), '(b)', () => {
                 if (!this._visible) return;
-                this._loadClipboardItems(
-                    this._clipSearchEntry ? this._clipSearchEntry.get_text() : '',
-                    cardsBox,
-                    clearBtn
-                );
+                this._reloadClipboardItems();
             });
         });
         addRow('Delete', () => {
             this._daemonCall('DeleteItem', new GLib.Variant('(x)', [item.id]), '(b)', () => {
                 if (!this._visible) return;
-                this._loadClipboardItems(
-                    this._clipSearchEntry ? this._clipSearchEntry.get_text() : '',
-                    cardsBox,
-                    clearBtn
-                );
+                this._reloadClipboardItems();
             });
         });
         addRow('Settings', () => {
@@ -960,11 +998,14 @@ export class OverlayUi {
             y_align: Clutter.ActorAlign.CENTER,
         });
         box.add_child(this._makeSmilingClipboard(72, 82));
-        box.add_child(new St.Label({
+        const offTitle = new St.Label({
             text: "Can't show history",
             style_class: 'winclip-empty-title',
+            width: CONTENT_W,
             x_align: Clutter.ActorAlign.CENTER,
-        }));
+        });
+        offTitle.clutter_text.line_alignment = Pango.Alignment.CENTER;
+        box.add_child(offTitle);
         box.add_child(this._makeWrappedDesc(
             'See all your copied items in one place!\nTurn on clipboard history now.'
         ));
@@ -999,6 +1040,7 @@ export class OverlayUi {
         desc.clutter_text.line_wrap = true;
         desc.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
         desc.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
+        desc.clutter_text.line_alignment = Pango.Alignment.CENTER;
         return desc;
     }
 
@@ -1024,7 +1066,7 @@ export class OverlayUi {
         const autoPaste = this._settings.auto_paste !== false;
         const targetWin = this._targetWindow;
         this._daemonCall('RecordRecent', new GLib.Variant('(sss)', [kind, text, label]), null, () => {});
-        this.hide();
+        // Keep picker panel open (exact Windows 11 behavior for Emoji / Kaomoji / Symbols / Recent!)
         this._onPasteText(text, targetWin, autoPaste, true);
     }
 
@@ -1484,13 +1526,17 @@ export class OverlayUi {
                         const setupBox = new St.BoxLayout({
                             style_class: 'winclip-empty-box',
                             vertical: true,
+                            width: CONTENT_W,
                             x_align: Clutter.ActorAlign.CENTER,
                         });
-                        setupBox.add_child(new St.Label({
+                        const gifTitle = new St.Label({
                             text: 'Enable GIF search',
                             style_class: 'winclip-empty-title',
+                            width: CONTENT_W,
                             x_align: Clutter.ActorAlign.CENTER,
-                        }));
+                        });
+                        gifTitle.clutter_text.line_alignment = Pango.Alignment.CENTER;
+                        setupBox.add_child(gifTitle);
                         setupBox.add_child(this._makeWrappedDesc(
                             'Add a free Klipy or GIPHY API key in Clipboard Settings to search and paste GIFs.'
                         ));
@@ -1569,7 +1615,7 @@ export class OverlayUi {
                                     new GLib.Variant('(ss)', [gif.id, gif.full_url]),
                                     '(s)',
                                     fullPath => {
-                                        this.hide();
+                                        // Keep GIF picker open (only Clipboard History auto-closes on click)
                                         if (this._onPasteGif) {
                                             this._onPasteGif(fullPath, gif.full_url, targetWin, autoPaste);
                                         } else {
@@ -1662,7 +1708,7 @@ export class OverlayUi {
                 if (item) {
                     this._daemonCall('DeleteItem', new GLib.Variant('(x)', [item.id]), '(b)', () => {
                         if (!this._visible) return;
-                        this._renderClipboardTab(this._clipSearchEntry ? this._clipSearchEntry.get_text() : '');
+                        this._reloadClipboardItems();
                     });
                 }
                 return Clutter.EVENT_STOP;
@@ -1672,7 +1718,7 @@ export class OverlayUi {
                 if (item) {
                     this._daemonCall('TogglePin', new GLib.Variant('(x)', [item.id]), '(b)', () => {
                         if (!this._visible) return;
-                        this._renderClipboardTab(this._clipSearchEntry ? this._clipSearchEntry.get_text() : '');
+                        this._reloadClipboardItems();
                     });
                 }
                 return Clutter.EVENT_STOP;

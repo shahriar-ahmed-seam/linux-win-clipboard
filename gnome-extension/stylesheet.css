@@ -146,6 +146,7 @@
 .winclip-dark .winclip-nav-indicator-active {
     background-color: #60CDFF;
 }
+
 .winclip-light .winclip-nav-indicator-active {
     background-color: #0067C0;
 }
@@ -212,6 +213,7 @@
     border: 1px solid rgba(255, 255, 255, 0.09);
     color: #F3F3F3;
 }
+
 .winclip-dark .winclip-clear-btn:hover {
     background-color: rgba(255, 255, 255, 0.12);
 }
@@ -221,6 +223,7 @@
     border: 1px solid rgba(0, 0, 0, 0.12);
     color: #1B1B1B;
 }
+
 .winclip-light .winclip-clear-btn:hover {
     background-color: #F8F8F8;
 }
@@ -275,7 +278,7 @@
 /* ==================== CLIPBOARD CARDS (STRICTLY 334 px WIDE; INSET RINGS = ZERO CLIPPING) ==================== */
 .winclip-cards-box {
     width: 360px;
-    padding: 4px 14px 12px 12px;
+    padding: 4px 13px 12px 13px;
     spacing: 6px;
 }
 
@@ -297,10 +300,12 @@
     background-color: #2B2B2B;
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
 }
+
 .winclip-dark .winclip-card:hover {
     background-color: #323232;
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
 }
+
 .winclip-dark .winclip-card-selected,
 .winclip-dark .winclip-card-selected:hover {
     background-color: #2F2F2F;
@@ -311,10 +316,12 @@
     background-color: #FFFFFF;
     box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
 }
+
 .winclip-light .winclip-card:hover {
     background-color: #FAFAFA;
     box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14);
 }
+
 .winclip-light .winclip-card-selected,
 .winclip-light .winclip-card-selected:hover {
     background-color: #FFFFFF;
@@ -336,6 +343,7 @@
 .winclip-dark .winclip-card-text {
     color: #F3F3F3;
 }
+
 .winclip-light .winclip-card-text {
     color: #1A1A1A;
 }
@@ -343,9 +351,11 @@
 .winclip-card-thumb {
     border-radius: 4px;
 }
+
 .winclip-dark .winclip-card-thumb {
     border: 1px solid rgba(255, 255, 255, 0.10);
 }
+
 .winclip-light .winclip-card-thumb {
     border: 1px solid rgba(0, 0, 0, 0.09);
 }
@@ -409,6 +419,7 @@
 .winclip-dark .winclip-menu-row {
     color: #F3F3F3;
 }
+
 .winclip-dark .winclip-menu-row:hover {
     background-color: rgba(255, 255, 255, 0.09);
 }
@@ -416,6 +427,7 @@
 .winclip-light .winclip-menu-row {
     color: #1B1B1B;
 }
+
 .winclip-light .winclip-menu-row:hover {
     background-color: rgba(0, 0, 0, 0.06);
 }
@@ -423,13 +435,14 @@
 /* ==================== EMPTY / OFF STATES ==================== */
 .winclip-empty-box {
     width: 334px;
-    padding: 36px 20px;
+    padding: 40px 12px 24px 12px;
     spacing: 10px;
 }
 
 .winclip-empty-title {
     font-size: 17px;
     font-weight: 700;
+    width: 310px;
     text-align: center;
 }
 
@@ -440,9 +453,11 @@
     max-width: 280px;
     text-align: center;
 }
+
 .winclip-dark .winclip-empty-desc {
     color: #B8B8B8;
 }
+
 .winclip-light .winclip-empty-desc {
     color: #555555;
 }
@@ -453,17 +468,21 @@
     font-size: 13.5px;
     font-weight: 500;
 }
+
 .winclip-dark .winclip-primary-btn {
     background-color: #60CDFF;
     color: #000000;
 }
+
 .winclip-dark .winclip-primary-btn:hover {
     background-color: #7AD6FF;
 }
+
 .winclip-light .winclip-primary-btn {
     background-color: #0067C0;
     color: #FFFFFF;
 }
+
 .winclip-light .winclip-primary-btn:hover {
     background-color: #005A9E;
 }
@@ -514,9 +533,11 @@
     text-align: center;
     padding: 0;
 }
+
 .winclip-dark .winclip-emoji-btn:hover {
     background-color: rgba(255, 255, 255, 0.10);
 }
+
 .winclip-light .winclip-emoji-btn:hover {
     background-color: rgba(0, 0, 0, 0.06);
 }
@@ -533,19 +554,23 @@
     padding: 0 4px;
     border: none;
 }
+
 .winclip-dark .winclip-kaomoji-btn {
     background-color: #2B2B2B;
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
     color: #F2F2F2;
 }
+
 .winclip-dark .winclip-kaomoji-btn:hover {
     background-color: #363636;
 }
+
 .winclip-light .winclip-kaomoji-btn {
     background-color: #FFFFFF;
     box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
     color: #1B1B1B;
 }
+
 .winclip-light .winclip-kaomoji-btn:hover {
     background-color: #F0F0F0;
 }
@@ -563,17 +588,21 @@
     padding: 0;
     border: none;
 }
+
 .winclip-dark .winclip-symbol-btn {
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
     color: #F2F2F2;
 }
+
 .winclip-dark .winclip-symbol-btn:hover {
     background-color: rgba(255, 255, 255, 0.10);
 }
+
 .winclip-light .winclip-symbol-btn {
     box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.07);
     color: #1B1B1B;
 }
+
 .winclip-light .winclip-symbol-btn:hover {
     background-color: rgba(0, 0, 0, 0.06);
 }
@@ -589,19 +618,23 @@
     padding: 0;
     border: none;
 }
+
 .winclip-dark .winclip-gif-btn {
     background-color: #2B2B2B;
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09);
     color: #B0B0B0;
 }
+
 .winclip-dark .winclip-gif-btn:hover {
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.32);
 }
+
 .winclip-light .winclip-gif-btn {
     background-color: #E8E8E8;
     box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.09);
     color: #555555;
 }
+
 .winclip-light .winclip-gif-btn:hover {
     box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.28);
 }
@@ -620,9 +653,11 @@
     font-size: 16px;
     padding: 0;
 }
+
 .winclip-dark .winclip-skin-btn:hover {
     background-color: rgba(255, 255, 255, 0.09);
 }
+
 .winclip-light .winclip-skin-btn:hover {
     background-color: rgba(0, 0, 0, 0.06);
 }
@@ -635,10 +670,12 @@
     spacing: 2px;
     border-radius: 0 0 8px 8px;
 }
+
 .winclip-dark .winclip-cat-bar {
     background-color: #202020;
     box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.07);
 }
+
 .winclip-light .winclip-cat-bar {
     background-color: #F3F3F3;
     box-shadow: inset 0 1px 0 0 rgba(0, 0, 0, 0.08);
@@ -651,22 +688,28 @@
     font-size: 12px;
     text-align: center;
 }
+
 .winclip-dark .winclip-cat-btn {
     color: #CCCCCC;
 }
+
 .winclip-dark .winclip-cat-btn:hover {
     background-color: rgba(255, 255, 255, 0.08);
 }
+
 .winclip-dark .winclip-cat-btn-active {
     background-color: rgba(255, 255, 255, 0.14);
     color: #FFFFFF;
 }
+
 .winclip-light .winclip-cat-btn {
     color: #444444;
 }
+
 .winclip-light .winclip-cat-btn:hover {
     background-color: rgba(0, 0, 0, 0.06);
 }
+
 .winclip-light .winclip-cat-btn-active {
     background-color: rgba(0, 0, 0, 0.10);
     color: #000000;
@@ -677,9 +720,11 @@
     font-weight: 600;
     padding: 6px 2px 3px 2px;
 }
+
 .winclip-dark .winclip-section-label {
     color: #A8A8A8;
 }
+
 .winclip-light .winclip-section-label {
     color: #606060;
 }

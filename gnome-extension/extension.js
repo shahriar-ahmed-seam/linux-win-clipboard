@@ -48,6 +48,7 @@ const EXT_IFACE_XML = `
 export default class WinClipExtension extends Extension {
     enable() {
         this._lastFocusedWindow = null;
+        this._savedClipboardSnapshot = null;
         this._focusId = 0;
         this._dbusImpl = null;
         this._ownNameId = 0;
@@ -80,20 +81,41 @@ export default class WinClipExtension extends Extension {
                 });
             },
             onPasteText: (text, targetWin, autoPaste, preserveClipboard) => {
-                // Windows 11 parity: inserting Emoji/Kaomoji/Symbol does NOT overwrite active clipboard!
-                const snapshot = preserveClipboard ? this._selectionBridge.snapshotActiveEntry() : null;
+                // Keep picker open for Emoji/Kaomoji/Symbols/Recent: release modal grab briefly so
+                // target window receives Ctrl+V, preserve pre-burst clipboard, then restore modal!
+                if (preserveClipboard && !this._savedClipboardSnapshot) {
+                    this._savedClipboardSnapshot = this._selectionBridge.snapshotActiveEntry();
+                }
+                const hadGrab = this._overlay.releaseModalForPaste();
                 this._selectionBridge.claimPlainText(text, !preserveClipboard);
                 if (autoPaste) {
-                    const restoreFn = snapshot
-                        ? () => this._selectionBridge.restoreSnapshot(snapshot)
-                        : null;
-                    this._autoPaster.pasteInto(targetWin || this._lastFocusedWindow, 130, restoreFn, 250);
+                    const pasteDelay = hadGrab ? 115 : 45;
+                    const afterPaste = () => {
+                        if (preserveClipboard && this._savedClipboardSnapshot) {
+                            const snap = this._savedClipboardSnapshot;
+                            this._savedClipboardSnapshot = null;
+                            this._selectionBridge.restoreSnapshot(snap);
+                        }
+                        this._overlay?.restoreModalAfterPaste();
+                    };
+                    this._autoPaster.pasteInto(targetWin || this._lastFocusedWindow, pasteDelay, afterPaste, 260);
+                } else {
+                    this._overlay?.restoreModalAfterPaste();
                 }
             },
             onPasteGif: (localPath, url, targetWin, autoPaste) => {
+                const hadGrab = this._overlay.releaseModalForPaste();
                 this._selectionBridge.claimGif(localPath, url, ok => {
                     if (ok && autoPaste) {
-                        this._autoPaster.pasteInto(targetWin || this._lastFocusedWindow, 140);
+                        const pasteDelay = hadGrab ? 130 : 60;
+                        this._autoPaster.pasteInto(
+                            targetWin || this._lastFocusedWindow,
+                            pasteDelay,
+                            () => this._overlay?.restoreModalAfterPaste(),
+                            260
+                        );
+                    } else {
+                        this._overlay?.restoreModalAfterPaste();
                     }
                 });
             },
@@ -179,6 +201,7 @@ export default class WinClipExtension extends Extension {
         this._autoPaster?.destroy();
         this._autoPaster = null;
         this._lastFocusedWindow = null;
+        this._savedClipboardSnapshot = null;
     }
 
     /* ==================== D-BUS METHODS ==================== */
