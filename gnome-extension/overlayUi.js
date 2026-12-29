@@ -1,6 +1,7 @@
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
 import Pango from 'gi://Pango';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
@@ -90,6 +91,7 @@ export class OverlayUi {
         this._onOpenSettings = onOpenSettings;
 
         this._visible = false;
+        this._unredirectDisabled = false;
         this._grab = null;
         this._activeTab = 'clipboard';
         this._renderGen = 0;
@@ -357,6 +359,10 @@ export class OverlayUi {
 
         this._backdrop.show();
         this._visible = true;
+        // Hold our own Mutter direct-scanout/unredirect lock for the ENTIRE time the overlay is
+        // visible, so temporarily popping modal to paste an Emoji/GIF/Kaomoji/Symbol NEVER lets
+        // Mutter unredirect the maximized/fullscreen app underneath (zero disappear/reappear flicker!).
+        this._setUnredirectDisabled(true);
 
         if (!this._grab) {
             this._grab = Main.pushModal(this._backdrop, {
@@ -394,6 +400,28 @@ export class OverlayUi {
         }
         this._backdrop.hide();
         this._visible = false;
+        this._setUnredirectDisabled(false);
+    }
+
+    /**
+     * Keep Mutter compositing active while our overlay is visible (supports GNOME 45-47 and 48+).
+     * Prevents maximized/fullscreen windows (or hidetopbar setups) from entering direct scanout
+     * and making the panel flash invisible when modal grab is temporarily popped for pasting.
+     */
+    _setUnredirectDisabled(disabled) {
+        if (disabled === this._unredirectDisabled) return;
+        try {
+            if (global.compositor?.disable_unredirect) {
+                if (disabled) global.compositor.disable_unredirect();
+                else global.compositor.enable_unredirect();
+            } else if (Meta.disable_unredirect_for_display) {
+                if (disabled) Meta.disable_unredirect_for_display(global.display);
+                else Meta.enable_unredirect_for_display(global.display);
+            }
+            this._unredirectDisabled = disabled;
+        } catch (e) {
+            console.warn(`WinClip: unredirect toggle failed: ${e.message}`);
+        }
     }
 
     /**
@@ -412,14 +440,14 @@ export class OverlayUi {
     /**
      * Re-acquire modal keyboard grab after an in-place paste completes (if panel is still open).
      */
-    restoreModalAfterPaste() {
+    restoreModalAfterPaste(focusActor = null) {
         if (!this._visible) return;
         if (!this._grab) {
             this._grab = Main.pushModal(this._backdrop, {
                 actionMode: Shell.ActionMode.POPUP,
             });
         }
-        global.stage.set_key_focus(this._backdrop);
+        global.stage.set_key_focus(focusActor || this._backdrop);
     }
 
     refreshIfVisible() {
@@ -1171,6 +1199,10 @@ export class OverlayUi {
             height: 32,
             can_focus: true,
         });
+        entry.clutter_text.connect('button-press-event', () => {
+            this.restoreModalAfterPaste(entry.clutter_text);
+            return Clutter.EVENT_PROPAGATE;
+        });
         const skinBtn = new St.Button({
             label: SKIN_SWATCHES[this._settings.emoji_skin_tone || 0] || '✋',
             style_class: 'winclip-skin-btn',
@@ -1291,6 +1323,10 @@ export class OverlayUi {
             height: 32,
             can_focus: true,
         });
+        entry.clutter_text.connect('button-press-event', () => {
+            this.restoreModalAfterPaste(entry.clutter_text);
+            return Clutter.EVENT_PROPAGATE;
+        });
         wrap.add_child(entry);
         this._body.add_child(wrap);
 
@@ -1397,6 +1433,10 @@ export class OverlayUi {
             height: 32,
             can_focus: true,
         });
+        entry.clutter_text.connect('button-press-event', () => {
+            this.restoreModalAfterPaste(entry.clutter_text);
+            return Clutter.EVENT_PROPAGATE;
+        });
         wrap.add_child(entry);
         this._body.add_child(wrap);
 
@@ -1499,6 +1539,10 @@ export class OverlayUi {
             width: CONTENT_W,
             height: 32,
             can_focus: true,
+        });
+        entry.clutter_text.connect('button-press-event', () => {
+            this.restoreModalAfterPaste(entry.clutter_text);
+            return Clutter.EVENT_PROPAGATE;
         });
         wrap.add_child(entry);
         this._body.add_child(wrap);

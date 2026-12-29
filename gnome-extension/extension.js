@@ -49,6 +49,10 @@ export default class WinClipExtension extends Extension {
     enable() {
         this._lastFocusedWindow = null;
         this._savedClipboardSnapshot = null;
+        this._pasteQueue = [];
+        this._drainingQueue = false;
+        this._queueStepId = 0;
+        this._queueIdleId = 0;
         this._focusId = 0;
         this._dbusImpl = null;
         this._ownNameId = 0;
@@ -73,6 +77,8 @@ export default class WinClipExtension extends Extension {
         this._overlay = new OverlayUi({
             caretTracker: this._caretTracker,
             onPasteStored: (entryId, mimes, plainOnly, targetWin, autoPaste) => {
+                // Cancel any pending keep-open emoji burst cleanup — user picked an explicit clipboard item
+                this._resetPasteQueue(false);
                 // Wait until clipboard selection is live, THEN synthesize Ctrl+V / Ctrl+Shift+V after 130 ms
                 this._selectionBridge.claimStoredEntry(entryId, mimes, plainOnly, ok => {
                     if (ok && autoPaste) {
@@ -81,42 +87,22 @@ export default class WinClipExtension extends Extension {
                 });
             },
             onPasteText: (text, targetWin, autoPaste, preserveClipboard) => {
-                // Keep picker open for Emoji/Kaomoji/Symbols/Recent: release modal grab briefly so
-                // target window receives Ctrl+V, preserve pre-burst clipboard, then restore modal!
-                if (preserveClipboard && !this._savedClipboardSnapshot) {
-                    this._savedClipboardSnapshot = this._selectionBridge.snapshotActiveEntry();
-                }
-                const hadGrab = this._overlay.releaseModalForPaste();
-                this._selectionBridge.claimPlainText(text, !preserveClipboard);
-                if (autoPaste) {
-                    const pasteDelay = hadGrab ? 115 : 45;
-                    const afterPaste = () => {
-                        if (preserveClipboard && this._savedClipboardSnapshot) {
-                            const snap = this._savedClipboardSnapshot;
-                            this._savedClipboardSnapshot = null;
-                            this._selectionBridge.restoreSnapshot(snap);
-                        }
-                        this._overlay?.restoreModalAfterPaste();
-                    };
-                    this._autoPaster.pasteInto(targetWin || this._lastFocusedWindow, pasteDelay, afterPaste, 260);
-                } else {
-                    this._overlay?.restoreModalAfterPaste();
-                }
+                this._enqueueKeepOpenPaste({
+                    kind: 'text',
+                    text,
+                    targetWin: targetWin || this._lastFocusedWindow,
+                    autoPaste,
+                    preserveClipboard: Boolean(preserveClipboard),
+                });
             },
             onPasteGif: (localPath, url, targetWin, autoPaste) => {
-                const hadGrab = this._overlay.releaseModalForPaste();
-                this._selectionBridge.claimGif(localPath, url, ok => {
-                    if (ok && autoPaste) {
-                        const pasteDelay = hadGrab ? 130 : 60;
-                        this._autoPaster.pasteInto(
-                            targetWin || this._lastFocusedWindow,
-                            pasteDelay,
-                            () => this._overlay?.restoreModalAfterPaste(),
-                            260
-                        );
-                    } else {
-                        this._overlay?.restoreModalAfterPaste();
-                    }
+                this._enqueueKeepOpenPaste({
+                    kind: 'gif',
+                    localPath,
+                    url,
+                    targetWin: targetWin || this._lastFocusedWindow,
+                    autoPaste,
+                    preserveClipboard: false,
                 });
             },
             onOpenSettings: () => {
@@ -172,6 +158,7 @@ export default class WinClipExtension extends Extension {
     }
 
     disable() {
+        this._resetPasteQueue(false);
         if (this._daemonCheckId) {
             GLib.Source.remove(this._daemonCheckId);
             this._daemonCheckId = 0;
@@ -202,6 +189,98 @@ export default class WinClipExtension extends Extension {
         this._autoPaster = null;
         this._lastFocusedWindow = null;
         this._savedClipboardSnapshot = null;
+    }
+
+    _resetPasteQueue(restoreSnapshot) {
+        this._pasteQueue = [];
+        this._drainingQueue = false;
+        if (this._queueStepId) {
+            GLib.Source.remove(this._queueStepId);
+            this._queueStepId = 0;
+        }
+        if (this._queueIdleId) {
+            GLib.Source.remove(this._queueIdleId);
+            this._queueIdleId = 0;
+        }
+        if (restoreSnapshot && this._savedClipboardSnapshot) {
+            const snap = this._savedClipboardSnapshot;
+            this._savedClipboardSnapshot = null;
+            this._selectionBridge?.restoreSnapshot(snap);
+        } else if (!restoreSnapshot) {
+            this._savedClipboardSnapshot = null;
+        }
+    }
+
+    /**
+     * FIFO paste queue for keep-open tabs (Emoji, GIF, Kaomoji, Symbols, Recent).
+     * Never drops rapid clicks, keeps the overlay visibly rock-solid (unredirect locked in OverlayUi),
+     * and restores the user's pre-burst clipboard + modal grab cleanly once clicking pauses.
+     */
+    _enqueueKeepOpenPaste(job) {
+        if (this._queueIdleId) {
+            GLib.Source.remove(this._queueIdleId);
+            this._queueIdleId = 0;
+        }
+        if (job.preserveClipboard && !this._savedClipboardSnapshot) {
+            this._savedClipboardSnapshot = this._selectionBridge.snapshotActiveEntry();
+        }
+        this._pasteQueue.push(job);
+        if (!this._drainingQueue) {
+            this._drainNextPaste();
+        }
+    }
+
+    _drainNextPaste() {
+        if (this._pasteQueue.length === 0) {
+            this._drainingQueue = false;
+            this._queueIdleId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 220, () => {
+                this._queueIdleId = 0;
+                if (this._savedClipboardSnapshot) {
+                    const snap = this._savedClipboardSnapshot;
+                    this._savedClipboardSnapshot = null;
+                    this._selectionBridge?.restoreSnapshot(snap);
+                }
+                this._overlay?.restoreModalAfterPaste();
+                return GLib.SOURCE_REMOVE;
+            });
+            return;
+        }
+
+        this._drainingQueue = true;
+        const job = this._pasteQueue.shift();
+        const hadGrab = this._overlay ? this._overlay.releaseModalForPaste() : false;
+
+        const dispatchKeys = preDelayMs => {
+            if (!job.autoPaste) {
+                this._drainNextPaste();
+                return;
+            }
+            this._autoPaster.ensureWindowActive(job.targetWin);
+            this._queueStepId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, preDelayMs, () => {
+                this._queueStepId = 0;
+                this._autoPaster?.sendPasteNow(job.targetWin);
+                // Give target app 75 ms to finish reading the clipboard before overwriting with next queued item
+                this._queueStepId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 75, () => {
+                    this._queueStepId = 0;
+                    this._drainNextPaste();
+                    return GLib.SOURCE_REMOVE;
+                });
+                return GLib.SOURCE_REMOVE;
+            });
+        };
+
+        if (job.kind === 'gif') {
+            this._selectionBridge.claimGif(job.localPath, job.url, ok => {
+                if (ok) {
+                    dispatchKeys(hadGrab ? 110 : 45);
+                } else {
+                    this._drainNextPaste();
+                }
+            });
+        } else {
+            this._selectionBridge.claimPlainText(job.text, !job.preserveClipboard);
+            dispatchKeys(hadGrab ? 95 : 30);
+        }
     }
 
     /* ==================== D-BUS METHODS ==================== */

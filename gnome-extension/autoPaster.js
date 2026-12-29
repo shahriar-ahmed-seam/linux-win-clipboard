@@ -16,7 +16,7 @@ const TERMINAL_RE =
  * - Zero external dependencies (no xdotool, wtype, ydotool, or /dev/uinput permissions).
  * - Layout-independent (works even when keyboard layout is Bangla / non-Latin).
  * - Automatically dispatches Ctrl+Shift+V for terminals and Ctrl+V everywhere else.
- * - Optional post-paste callback (e.g. restore previous clipboard after emoji/symbol insert).
+ * - Supports both one-shot delayed paste (`pasteInto`) and queued immediate dispatch (`sendPasteNow`).
  */
 export class AutoPaster {
     constructor() {
@@ -30,9 +30,7 @@ export class AutoPaster {
         this._afterTimeoutId = 0;
     }
 
-    pasteInto(targetWindow, delayMs = 130, onAfterPaste = null, restoreDelayMs = 250) {
-        this._cancelTimers();
-
+    ensureWindowActive(targetWindow) {
         if (targetWindow && global.display.get_focus_window() !== targetWindow) {
             try {
                 targetWindow.activate(global.get_current_time());
@@ -40,27 +38,36 @@ export class AutoPaster {
                 // Target window may have closed
             }
         }
+    }
+
+    sendPasteNow(targetWindow) {
+        if (!this._keyboard) return false;
+
+        const win = global.display.get_focus_window() ?? targetWindow;
+        const id = `${win?.get_wm_class() ?? ''} ${win?.get_gtk_application_id() ?? ''}`;
+        const keys = TERMINAL_RE.test(id)
+            ? [KEY_LEFTCTRL, KEY_LEFTSHIFT, KEY_V]
+            : [KEY_LEFTCTRL, KEY_V];
+
+        let t = GLib.get_monotonic_time();
+        for (const code of keys) {
+            this._keyboard.notify_key(t, code, Clutter.KeyState.PRESSED);
+            t += 1000; // 1 ms spacing prevents dropped events
+        }
+        for (const code of [...keys].reverse()) {
+            this._keyboard.notify_key(t, code, Clutter.KeyState.RELEASED);
+            t += 1000;
+        }
+        return true;
+    }
+
+    pasteInto(targetWindow, delayMs = 130, onAfterPaste = null, restoreDelayMs = 250) {
+        this._cancelTimers();
+        this.ensureWindowActive(targetWindow);
 
         this._pasteTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, delayMs, () => {
             this._pasteTimeoutId = 0;
-            if (!this._keyboard) return GLib.SOURCE_REMOVE;
-
-            const win = global.display.get_focus_window() ?? targetWindow;
-            const id = `${win?.get_wm_class() ?? ''} ${win?.get_gtk_application_id() ?? ''}`;
-            const keys = TERMINAL_RE.test(id)
-                ? [KEY_LEFTCTRL, KEY_LEFTSHIFT, KEY_V]
-                : [KEY_LEFTCTRL, KEY_V];
-
-            let t = GLib.get_monotonic_time();
-
-            for (const code of keys) {
-                this._keyboard.notify_key(t, code, Clutter.KeyState.PRESSED);
-                t += 1000; // 1 ms spacing prevents dropped events
-            }
-            for (const code of [...keys].reverse()) {
-                this._keyboard.notify_key(t, code, Clutter.KeyState.RELEASED);
-                t += 1000;
-            }
+            this.sendPasteNow(targetWindow);
 
             if (onAfterPaste) {
                 this._afterTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, restoreDelayMs, () => {

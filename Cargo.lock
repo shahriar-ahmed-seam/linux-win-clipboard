@@ -2815,7 +2815,7 @@ checksum = "712e227841d057c1ee1cd2fb22fa7e5a5461ae8e48fa2ca79ec42cfc1931183f"
 
 [[package]]
 name = "winclip-core"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "anyhow",
  "blake3",
@@ -2834,7 +2834,7 @@ dependencies = [
 
 [[package]]
 name = "winclip-ui"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -2864,7 +2864,7 @@ dependencies = [
 
 [[package]]
 name = "winclipd"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "anyhow",
  "blake3",
