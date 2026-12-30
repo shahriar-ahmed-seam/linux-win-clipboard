@@ -3,7 +3,6 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 import Pango from 'gi://Pango';
-import Shell from 'gi://Shell';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { makeFluentIcon } from './icons.js';
@@ -83,16 +82,29 @@ const SYMBOL_CATS = [
  *   on scroll, eliminating GNOME Wayland partial-damage ghost artifacts on borders completely.
  */
 export class OverlayUi {
-    constructor({ caretTracker, onPasteStored, onPasteText, onPasteGif, onOpenSettings }) {
+    constructor({
+        caretTracker,
+        autoPaster,
+        onPasteStored,
+        onPasteText,
+        onPasteGif,
+        onOpenSettings,
+        onOverlayHidden,
+    }) {
         this._caretTracker = caretTracker;
+        this._autoPaster = autoPaster;
         this._onPasteStored = onPasteStored;
         this._onPasteText = onPasteText;
         this._onPasteGif = onPasteGif;
         this._onOpenSettings = onOpenSettings;
+        this._onOverlayHidden = onOverlayHidden;
 
         this._visible = false;
         this._unredirectDisabled = false;
-        this._grab = null;
+        this._capturedEventId = 0;
+        this._consumedKeycodes = new Set();
+        this._activeSearchEntry = null;
+        this._activeSearchActivateFn = null;
         this._activeTab = 'clipboard';
         this._renderGen = 0;
         this._settings = {
@@ -169,8 +181,6 @@ export class OverlayUi {
             }
             return Clutter.EVENT_PROPAGATE;
         });
-
-        this._backdrop.connect('key-press-event', (_actor, event) => this._onKeyPress(event));
 
         // Strictly locked 360 × 440 px panel (zero outer border offset; inset shadow paints 1px border)
         this._panel = new St.Widget({
@@ -359,17 +369,21 @@ export class OverlayUi {
 
         this._backdrop.show();
         this._visible = true;
-        // Hold our own Mutter direct-scanout/unredirect lock for the ENTIRE time the overlay is
-        // visible, so temporarily popping modal to paste an Emoji/GIF/Kaomoji/Symbol NEVER lets
-        // Mutter unredirect the maximized/fullscreen app underneath (zero disappear/reappear flicker!).
         this._setUnredirectDisabled(true);
 
-        if (!this._grab) {
-            this._grab = Main.pushModal(this._backdrop, {
-                actionMode: Shell.ActionMode.POPUP,
-            });
+        // Zero-focus-loss non-modal input filter (WS_EX_NOACTIVATE parity):
+        // Never calls Main.pushModal or global.stage.set_key_focus, so the background Wayland/XWayland
+        // window NEVER receives wl_keyboard.leave or FocusOut (zero background window blink/refresh!).
+        if (global.stage.get_key_focus() !== null) {
+            global.stage.set_key_focus(null);
         }
-        global.stage.set_key_focus(this._backdrop);
+        if (!this._capturedEventId) {
+            this._consumedKeycodes.clear();
+            this._capturedEventId = global.stage.connect(
+                'captured-event',
+                this._onCapturedEvent.bind(this)
+            );
+        }
         this._selectTab(this._activeTab);
 
         this._daemonCall('GetSettings', null, '(s)', json => {
@@ -388,25 +402,30 @@ export class OverlayUi {
     }
 
     hide() {
+        const wasVisible = this._visible;
         this._renderGen += 1;
         this._closeContextMenu();
         this._dragging = false;
         this._clipCardsBox = null;
         this._clipClearBtn = null;
         this._clipScroll = null;
-        if (this._grab) {
-            Main.popModal(this._grab);
-            this._grab = null;
+        this._activeSearchEntry = null;
+        this._activeSearchActivateFn = null;
+        if (this._capturedEventId) {
+            global.stage.disconnect(this._capturedEventId);
+            this._capturedEventId = 0;
         }
+        this._consumedKeycodes.clear();
         this._backdrop.hide();
         this._visible = false;
         this._setUnredirectDisabled(false);
+        if (wasVisible && this._onOverlayHidden) {
+            this._onOverlayHidden();
+        }
     }
 
     /**
      * Keep Mutter compositing active while our overlay is visible (supports GNOME 45-47 and 48+).
-     * Prevents maximized/fullscreen windows (or hidetopbar setups) from entering direct scanout
-     * and making the panel flash invisible when modal grab is temporarily popped for pasting.
      */
     _setUnredirectDisabled(disabled) {
         if (disabled === this._unredirectDisabled) return;
@@ -425,29 +444,66 @@ export class OverlayUi {
     }
 
     /**
-     * Temporarily release modal keyboard grab while keeping the picker panel visibly open,
-     * so Emoji / GIF / Kaomoji / Symbols clicks paste directly into the active app without closing.
+     * Non-modal stage key filter: intercepts user typing while the panel is open without
+     * ever revoking Wayland/XWayland focus from the underlying application window, and
+     * lets AutoPaster's synthetic Ctrl+V / Ctrl+Shift+V pass straight through.
      */
-    releaseModalForPaste() {
-        const hadGrab = Boolean(this._grab);
-        if (this._grab) {
-            Main.popModal(this._grab);
-            this._grab = null;
+    _onCapturedEvent(_stage, event) {
+        if (!this._visible) return Clutter.EVENT_PROPAGATE;
+
+        const type = event.type();
+        if (type !== Clutter.EventType.KEY_PRESS && type !== Clutter.EventType.KEY_RELEASE) {
+            return Clutter.EVENT_PROPAGATE;
         }
-        return hadGrab;
+
+        if (this._autoPaster?.isPassthroughEvent(event)) {
+            return Clutter.EVENT_PROPAGATE;
+        }
+
+        const hw = event.get_hardware_keycode();
+        const sym = event.get_key_symbol();
+
+        const isModifierKey = (
+            sym === Clutter.KEY_Super_L || sym === Clutter.KEY_Super_R ||
+            sym === Clutter.KEY_Meta_L || sym === Clutter.KEY_Meta_R ||
+            sym === Clutter.KEY_Control_L || sym === Clutter.KEY_Control_R ||
+            sym === Clutter.KEY_Shift_L || sym === Clutter.KEY_Shift_R ||
+            sym === Clutter.KEY_Alt_L || sym === Clutter.KEY_Alt_R ||
+            sym === Clutter.KEY_ISO_Level3_Shift || sym === Clutter.KEY_Caps_Lock
+        );
+        if (isModifierKey || (event.get_state() & Clutter.ModifierType.MOD4_MASK)) {
+            this._consumedKeycodes.delete(hw);
+            return Clutter.EVENT_PROPAGATE;
+        }
+
+        if (type === Clutter.EventType.KEY_RELEASE) {
+            if (this._consumedKeycodes.has(hw)) {
+                this._consumedKeycodes.delete(hw);
+                return Clutter.EVENT_STOP;
+            }
+            return Clutter.EVENT_PROPAGATE;
+        }
+
+        this._consumedKeycodes.add(hw);
+        this._onKeyPress(event);
+        return Clutter.EVENT_STOP;
     }
 
-    /**
-     * Re-acquire modal keyboard grab after an in-place paste completes (if panel is still open).
-     */
-    restoreModalAfterPaste(focusActor = null) {
-        if (!this._visible) return;
-        if (!this._grab) {
-            this._grab = Main.pushModal(this._backdrop, {
-                actionMode: Shell.ActionMode.POPUP,
-            });
-        }
-        global.stage.set_key_focus(focusActor || this._backdrop);
+    _makeSearchEntry(hintText, widthPx, initialText = '', onActivate = null) {
+        const entry = new St.Entry({
+            style_class: 'winclip-search-entry',
+            hint_text: hintText,
+            text: initialText,
+            width: widthPx,
+            height: 32,
+            can_focus: false,
+            reactive: true,
+        });
+        entry.clutter_text.editable = false;
+        entry.clutter_text.reactive = false;
+        this._activeSearchEntry = entry;
+        this._activeSearchActivateFn = onActivate;
+        return entry;
     }
 
     refreshIfVisible() {
@@ -475,15 +531,17 @@ export class OverlayUi {
     _selectTab(tabId) {
         this._renderGen += 1;
         this._closeContextMenu();
+        if (tabId === 'clipboard' && this._activeTab !== 'clipboard') {
+            this._onOverlayHidden?.();
+        }
         this._activeTab = tabId;
         this._searchOpen = false;
         this._selectedIdx = 0;
         this._clipScroll = null;
         this._clipCardsBox = null;
         this._clipClearBtn = null;
-        if (this._visible && !this._grab) {
-            this.restoreModalAfterPaste();
-        }
+        this._activeSearchEntry = null;
+        this._activeSearchActivateFn = null;
 
         for (const [id, ind] of this._navIndicators.entries()) {
             if (id === tabId) {
@@ -739,14 +797,7 @@ export class OverlayUi {
                 height: SEARCH_H,
                 clip_to_allocation: true,
             });
-            const entry = new St.Entry({
-                style_class: 'winclip-search-entry',
-                hint_text: 'Search clipboard history...',
-                text: searchQuery,
-                width: CONTENT_W,
-                height: 32,
-                can_focus: true,
-            });
+            const entry = this._makeSearchEntry('Search clipboard history...', CONTENT_W, searchQuery);
             entry.clutter_text.connect('text-changed', () => {
                 this._selectedIdx = 0;
                 this._reloadClipboardItems();
@@ -754,12 +805,9 @@ export class OverlayUi {
             wrap.add_child(entry);
             this._body.add_child(wrap);
             this._clipSearchEntry = entry;
-            GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
-                if (this._visible && this._clipSearchEntry) {
-                    global.stage.set_key_focus(this._clipSearchEntry.clutter_text);
-                }
-                return GLib.SOURCE_REMOVE;
-            });
+        } else {
+            this._activeSearchEntry = null;
+            this._activeSearchActivateFn = null;
         }
 
         this._reloadClipboardItems(searchQuery);
@@ -1192,17 +1240,7 @@ export class OverlayUi {
             height: SEARCH_H,
             clip_to_allocation: true,
         });
-        const entry = new St.Entry({
-            style_class: 'winclip-search-entry',
-            hint_text: 'Search emojis...',
-            width: 294,
-            height: 32,
-            can_focus: true,
-        });
-        entry.clutter_text.connect('button-press-event', () => {
-            this.restoreModalAfterPaste(entry.clutter_text);
-            return Clutter.EVENT_PROPAGATE;
-        });
+        const entry = this._makeSearchEntry('Search emojis...', 294);
         const skinBtn = new St.Button({
             label: SKIN_SWATCHES[this._settings.emoji_skin_tone || 0] || '✋',
             style_class: 'winclip-skin-btn',
@@ -1286,13 +1324,6 @@ export class OverlayUi {
 
         entry.clutter_text.connect('text-changed', load);
         load();
-        const focusGen = this._renderGen;
-        GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
-            if (this._visible && this._renderGen === focusGen) {
-                global.stage.set_key_focus(entry.clutter_text);
-            }
-            return GLib.SOURCE_REMOVE;
-        });
     }
 
     /* ==================== KAOMOJI TAB (40 + 300 + 36 = 376 px) ==================== */
@@ -1316,17 +1347,7 @@ export class OverlayUi {
             height: SEARCH_H,
             clip_to_allocation: true,
         });
-        const entry = new St.Entry({
-            style_class: 'winclip-search-entry',
-            hint_text: 'Search kaomoji...',
-            width: CONTENT_W,
-            height: 32,
-            can_focus: true,
-        });
-        entry.clutter_text.connect('button-press-event', () => {
-            this.restoreModalAfterPaste(entry.clutter_text);
-            return Clutter.EVENT_PROPAGATE;
-        });
+        const entry = this._makeSearchEntry('Search kaomoji...', CONTENT_W);
         wrap.add_child(entry);
         this._body.add_child(wrap);
 
@@ -1396,13 +1417,6 @@ export class OverlayUi {
 
         entry.clutter_text.connect('text-changed', load);
         load();
-        const focusGen = this._renderGen;
-        GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
-            if (this._visible && this._renderGen === focusGen) {
-                global.stage.set_key_focus(entry.clutter_text);
-            }
-            return GLib.SOURCE_REMOVE;
-        });
     }
 
     /* ==================== SYMBOLS TAB (40 + 300 + 36 = 376 px, 7 categories) ==================== */
@@ -1426,17 +1440,7 @@ export class OverlayUi {
             height: SEARCH_H,
             clip_to_allocation: true,
         });
-        const entry = new St.Entry({
-            style_class: 'winclip-search-entry',
-            hint_text: 'Search symbols...',
-            width: CONTENT_W,
-            height: 32,
-            can_focus: true,
-        });
-        entry.clutter_text.connect('button-press-event', () => {
-            this.restoreModalAfterPaste(entry.clutter_text);
-            return Clutter.EVENT_PROPAGATE;
-        });
+        const entry = this._makeSearchEntry('Search symbols...', CONTENT_W);
         wrap.add_child(entry);
         this._body.add_child(wrap);
 
@@ -1503,13 +1507,6 @@ export class OverlayUi {
 
         entry.clutter_text.connect('text-changed', load);
         load();
-        const focusGen = this._renderGen;
-        GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
-            if (this._visible && this._renderGen === focusGen) {
-                global.stage.set_key_focus(entry.clutter_text);
-            }
-            return GLib.SOURCE_REMOVE;
-        });
     }
 
     /* ==================== GIF TAB (40 + 336 = 376 px, 2 cols × 163×96 PNG frames) ==================== */
@@ -1533,17 +1530,7 @@ export class OverlayUi {
             height: SEARCH_H,
             clip_to_allocation: true,
         });
-        const entry = new St.Entry({
-            style_class: 'winclip-search-entry',
-            hint_text: 'Search GIFs (press Enter)...',
-            width: CONTENT_W,
-            height: 32,
-            can_focus: true,
-        });
-        entry.clutter_text.connect('button-press-event', () => {
-            this.restoreModalAfterPaste(entry.clutter_text);
-            return Clutter.EVENT_PROPAGATE;
-        });
+        const entry = this._makeSearchEntry('Search GIFs (press Enter)...', CONTENT_W);
         wrap.add_child(entry);
         this._body.add_child(wrap);
 
@@ -1677,22 +1664,16 @@ export class OverlayUi {
             );
         };
 
-        entry.clutter_text.connect('activate', search);
+        this._activeSearchActivateFn = search;
         search();
-        const focusGen = this._renderGen;
-        GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
-            if (this._visible && this._renderGen === focusGen) {
-                global.stage.set_key_focus(entry.clutter_text);
-            }
-            return GLib.SOURCE_REMOVE;
-        });
     }
 
-    /* ==================== KEYBOARD NAVIGATION ==================== */
+    /* ==================== KEYBOARD NAVIGATION (ZERO FOCUS STEAL) ==================== */
     _onKeyPress(event) {
         const sym = event.get_key_symbol();
         const state = event.get_state();
         const ctrl = Boolean(state & Clutter.ModifierType.CONTROL_MASK);
+        const alt = Boolean(state & Clutter.ModifierType.MOD1_MASK);
         const shift = Boolean(state & Clutter.ModifierType.SHIFT_MASK);
 
         if (sym === Clutter.KEY_Escape) {
@@ -1703,6 +1684,13 @@ export class OverlayUi {
             if (this._activeTab === 'clipboard' && this._searchOpen) {
                 this._searchOpen = false;
                 this._renderClipboardTab('');
+                return Clutter.EVENT_STOP;
+            }
+            if (this._activeSearchEntry && this._activeSearchEntry.get_text().length > 0) {
+                this._activeSearchEntry.set_text('');
+                if (this._activeSearchActivateFn) {
+                    this._activeSearchActivateFn();
+                }
                 return Clutter.EVENT_STOP;
             }
             this.hide();
@@ -1725,11 +1713,6 @@ export class OverlayUi {
         }
 
         if (this._activeTab === 'clipboard' && this._settings.history_enabled) {
-            const searchFocused = Boolean(
-                this._clipSearchEntry
-                && global.stage.get_key_focus() === this._clipSearchEntry.clutter_text
-            );
-
             if (sym === Clutter.KEY_Down && this._items.length > 0) {
                 this._selectedIdx = Math.min(this._selectedIdx + 1, this._items.length - 1);
                 this._updateCardSelection(true);
@@ -1747,7 +1730,19 @@ export class OverlayUi {
                 }
                 return Clutter.EVENT_STOP;
             }
-            if (sym === Clutter.KEY_Delete && !searchFocused && this._items.length > 0) {
+            if (sym === Clutter.KEY_BackSpace && this._searchOpen && this._clipSearchEntry) {
+                const cur = this._clipSearchEntry.get_text();
+                if (ctrl || cur.length <= 1) {
+                    this._searchOpen = false;
+                    this._renderClipboardTab('');
+                } else {
+                    const chars = Array.from(cur);
+                    chars.pop();
+                    this._clipSearchEntry.set_text(chars.join(''));
+                }
+                return Clutter.EVENT_STOP;
+            }
+            if (sym === Clutter.KEY_Delete && !this._searchOpen && this._items.length > 0) {
                 const item = this._items[this._selectedIdx];
                 if (item) {
                     this._daemonCall('DeleteItem', new GLib.Variant('(x)', [item.id]), '(b)', () => {
@@ -1768,24 +1763,65 @@ export class OverlayUi {
                 return Clutter.EVENT_STOP;
             }
             if ((ctrl && (sym === Clutter.KEY_f || sym === Clutter.KEY_F))
-                || (!searchFocused && sym === Clutter.KEY_slash)) {
+                || (!this._searchOpen && sym === Clutter.KEY_slash)) {
                 if (!this._searchOpen) {
                     this._searchOpen = true;
                     this._renderClipboardTab('');
                 }
                 return Clutter.EVENT_STOP;
             }
-            if (!searchFocused && !ctrl && !(state & Clutter.ModifierType.MOD1_MASK)) {
+            if (!ctrl && !alt) {
                 const ch = event.get_key_unicode();
-                if (ch && ch.trim().length > 0 && ch.codePointAt(0) >= 32) {
-                    this._searchOpen = true;
-                    this._renderClipboardTab(ch);
+                if (ch && ch.codePointAt(0) >= 32 && ch.codePointAt(0) !== 127) {
+                    if (!this._searchOpen) {
+                        if (ch.trim().length > 0) {
+                            this._searchOpen = true;
+                            this._renderClipboardTab(ch);
+                        }
+                    } else if (this._clipSearchEntry) {
+                        this._clipSearchEntry.set_text(this._clipSearchEntry.get_text() + ch);
+                    }
+                    return Clutter.EVENT_STOP;
+                }
+            }
+            return Clutter.EVENT_STOP;
+        }
+
+        // Emoji / GIF / Kaomoji / Symbols non-modal search input handling
+        if (this._activeSearchEntry) {
+            if (sym === Clutter.KEY_Return || sym === Clutter.KEY_KP_Enter) {
+                if (this._activeSearchActivateFn) {
+                    this._activeSearchActivateFn();
+                }
+                return Clutter.EVENT_STOP;
+            }
+            if (sym === Clutter.KEY_BackSpace) {
+                const cur = this._activeSearchEntry.get_text();
+                if (cur.length > 0) {
+                    if (ctrl) {
+                        this._activeSearchEntry.set_text('');
+                    } else {
+                        const chars = Array.from(cur);
+                        chars.pop();
+                        this._activeSearchEntry.set_text(chars.join(''));
+                    }
+                }
+                return Clutter.EVENT_STOP;
+            }
+            if (sym === Clutter.KEY_Delete || (ctrl && (sym === Clutter.KEY_u || sym === Clutter.KEY_U))) {
+                this._activeSearchEntry.set_text('');
+                return Clutter.EVENT_STOP;
+            }
+            if (!ctrl && !alt) {
+                const ch = event.get_key_unicode();
+                if (ch && ch.codePointAt(0) >= 32 && ch.codePointAt(0) !== 127) {
+                    this._activeSearchEntry.set_text(this._activeSearchEntry.get_text() + ch);
                     return Clutter.EVENT_STOP;
                 }
             }
         }
 
-        return Clutter.EVENT_PROPAGATE;
+        return Clutter.EVENT_STOP;
     }
 
     _updateCardSelection(scrollIntoView = false) {

@@ -6,6 +6,13 @@ const KEY_LEFTCTRL = 29;
 const KEY_LEFTSHIFT = 42;
 const KEY_V = 47;
 
+// Matching Clutter/XKB hardware keycodes (evdev + 8 on XKB, plus raw evdev fallback)
+const PASSTHROUGH_HW_CODES = new Set([
+    KEY_LEFTCTRL, KEY_LEFTCTRL + 8,
+    KEY_LEFTSHIFT, KEY_LEFTSHIFT + 8,
+    KEY_V, KEY_V + 8,
+]);
+
 const TERMINAL_RE =
     /ptyxis|terminal|console|kgx|konsole|tilix|terminator|alacritty|kitty|ghostty|wezterm|foot|xterm|urxvt|rxvt|warp|hyper|tabby|blackbox|rio|contour/i;
 
@@ -15,8 +22,8 @@ const TERMINAL_RE =
  *
  * - Zero external dependencies (no xdotool, wtype, ydotool, or /dev/uinput permissions).
  * - Layout-independent (works even when keyboard layout is Bangla / non-Latin).
- * - Automatically dispatches Ctrl+Shift+V for terminals and Ctrl+V everywhere else.
- * - Supports both one-shot delayed paste (`pasteInto`) and queued immediate dispatch (`sendPasteNow`).
+ * - Marks synthetic paste keycodes for passthrough so OverlayUi's non-modal stage filter
+ *   lets Ctrl+V / Ctrl+Shift+V reach the focused window with ZERO focus change or blink.
  */
 export class AutoPaster {
     constructor() {
@@ -28,6 +35,14 @@ export class AutoPaster {
             .create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
         this._pasteTimeoutId = 0;
         this._afterTimeoutId = 0;
+        this._passthroughUntilUs = 0;
+    }
+
+    isPassthroughEvent(event) {
+        if (GLib.get_monotonic_time() > this._passthroughUntilUs) {
+            return false;
+        }
+        return PASSTHROUGH_HW_CODES.has(event.get_hardware_keycode());
     }
 
     ensureWindowActive(targetWindow) {
@@ -43,11 +58,18 @@ export class AutoPaster {
     sendPasteNow(targetWindow) {
         if (!this._keyboard) return false;
 
+        if (global.stage.get_key_focus() !== null) {
+            global.stage.set_key_focus(null);
+        }
+
         const win = global.display.get_focus_window() ?? targetWindow;
         const id = `${win?.get_wm_class() ?? ''} ${win?.get_gtk_application_id() ?? ''}`;
         const keys = TERMINAL_RE.test(id)
             ? [KEY_LEFTCTRL, KEY_LEFTSHIFT, KEY_V]
             : [KEY_LEFTCTRL, KEY_V];
+
+        // Open a brief 140 ms passthrough window for these exact synthetic keycodes
+        this._passthroughUntilUs = GLib.get_monotonic_time() + 140_000;
 
         let t = GLib.get_monotonic_time();
         for (const code of keys) {
@@ -61,7 +83,7 @@ export class AutoPaster {
         return true;
     }
 
-    pasteInto(targetWindow, delayMs = 130, onAfterPaste = null, restoreDelayMs = 250) {
+    pasteInto(targetWindow, delayMs = 90, onAfterPaste = null, restoreDelayMs = 250) {
         this._cancelTimers();
         this.ensureWindowActive(targetWindow);
 
@@ -98,6 +120,7 @@ export class AutoPaster {
 
     destroy() {
         this._cancelTimers();
+        this._passthroughUntilUs = 0;
         this._keyboard = null;
     }
 }

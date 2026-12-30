@@ -52,7 +52,7 @@ export default class WinClipExtension extends Extension {
         this._pasteQueue = [];
         this._drainingQueue = false;
         this._queueStepId = 0;
-        this._queueIdleId = 0;
+        this._restoreAfterDrain = false;
         this._focusId = 0;
         this._dbusImpl = null;
         this._ownNameId = 0;
@@ -66,7 +66,6 @@ export default class WinClipExtension extends Extension {
             return GLib.SOURCE_REMOVE;
         });
 
-        // Core modules (all 100% GNOME 45-50 compliant — zero unsupported GJS vfuncs)
         this._autoPaster = new AutoPaster();
         this._caretTracker = new CaretTracker();
         this._caretTracker.enable();
@@ -76,13 +75,14 @@ export default class WinClipExtension extends Extension {
 
         this._overlay = new OverlayUi({
             caretTracker: this._caretTracker,
+            autoPaster: this._autoPaster,
             onPasteStored: (entryId, mimes, plainOnly, targetWin, autoPaste) => {
-                // Cancel any pending keep-open emoji burst cleanup — user picked an explicit clipboard item
+                // User picked an explicit clipboard item — discard any saved emoji-session snapshot
                 this._resetPasteQueue(false);
-                // Wait until clipboard selection is live, THEN synthesize Ctrl+V / Ctrl+Shift+V after 130 ms
                 this._selectionBridge.claimStoredEntry(entryId, mimes, plainOnly, ok => {
                     if (ok && autoPaste) {
-                        this._autoPaster.pasteInto(targetWin || this._lastFocusedWindow, 130);
+                        // Target window never lost focus, so 80 ms is plenty even for multi-MIME offers
+                        this._autoPaster.pasteInto(targetWin || this._lastFocusedWindow, 80);
                     }
                 });
             },
@@ -104,6 +104,14 @@ export default class WinClipExtension extends Extension {
                     autoPaste,
                     preserveClipboard: false,
                 });
+            },
+            onOverlayHidden: () => {
+                // Restore pre-picker clipboard once when closing the picker (zero mid-session churn!)
+                if (this._drainingQueue) {
+                    this._restoreAfterDrain = true;
+                } else {
+                    this._restoreSavedSnapshotNow();
+                }
             },
             onOpenSettings: () => {
                 Gio.DBus.session.call(
@@ -191,36 +199,37 @@ export default class WinClipExtension extends Extension {
         this._savedClipboardSnapshot = null;
     }
 
+    _restoreSavedSnapshotNow() {
+        this._restoreAfterDrain = false;
+        if (this._savedClipboardSnapshot) {
+            const snap = this._savedClipboardSnapshot;
+            this._savedClipboardSnapshot = null;
+            this._selectionBridge?.restoreSnapshot(snap);
+        }
+    }
+
     _resetPasteQueue(restoreSnapshot) {
         this._pasteQueue = [];
         this._drainingQueue = false;
+        this._restoreAfterDrain = false;
         if (this._queueStepId) {
             GLib.Source.remove(this._queueStepId);
             this._queueStepId = 0;
         }
-        if (this._queueIdleId) {
-            GLib.Source.remove(this._queueIdleId);
-            this._queueIdleId = 0;
-        }
-        if (restoreSnapshot && this._savedClipboardSnapshot) {
-            const snap = this._savedClipboardSnapshot;
-            this._savedClipboardSnapshot = null;
-            this._selectionBridge?.restoreSnapshot(snap);
-        } else if (!restoreSnapshot) {
+        if (restoreSnapshot) {
+            this._restoreSavedSnapshotNow();
+        } else {
             this._savedClipboardSnapshot = null;
         }
     }
 
     /**
-     * FIFO paste queue for keep-open tabs (Emoji, GIF, Kaomoji, Symbols, Recent).
-     * Never drops rapid clicks, keeps the overlay visibly rock-solid (unredirect locked in OverlayUi),
-     * and restores the user's pre-burst clipboard + modal grab cleanly once clicking pauses.
+     * Zero-focus-loss FIFO paste queue for keep-open tabs (Emoji, GIF, Kaomoji, Symbols, Recent).
+     * Because OverlayUi never grabs modal or steals stage key_focus, the target window retains
+     * 100% of its Wayland & XWayland focus continuously — zero background window blink/refresh!
      */
     _enqueueKeepOpenPaste(job) {
-        if (this._queueIdleId) {
-            GLib.Source.remove(this._queueIdleId);
-            this._queueIdleId = 0;
-        }
+        this._restoreAfterDrain = false;
         if (job.preserveClipboard && !this._savedClipboardSnapshot) {
             this._savedClipboardSnapshot = this._selectionBridge.snapshotActiveEntry();
         }
@@ -233,22 +242,20 @@ export default class WinClipExtension extends Extension {
     _drainNextPaste() {
         if (this._pasteQueue.length === 0) {
             this._drainingQueue = false;
-            this._queueIdleId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 220, () => {
-                this._queueIdleId = 0;
-                if (this._savedClipboardSnapshot) {
-                    const snap = this._savedClipboardSnapshot;
-                    this._savedClipboardSnapshot = null;
-                    this._selectionBridge?.restoreSnapshot(snap);
-                }
-                this._overlay?.restoreModalAfterPaste();
-                return GLib.SOURCE_REMOVE;
-            });
+            if (this._restoreAfterDrain || !this._overlay?.isVisible()) {
+                this._queueStepId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 120, () => {
+                    this._queueStepId = 0;
+                    if (!this._drainingQueue) {
+                        this._restoreSavedSnapshotNow();
+                    }
+                    return GLib.SOURCE_REMOVE;
+                });
+            }
             return;
         }
 
         this._drainingQueue = true;
         const job = this._pasteQueue.shift();
-        const hadGrab = this._overlay ? this._overlay.releaseModalForPaste() : false;
 
         const dispatchKeys = preDelayMs => {
             if (!job.autoPaste) {
@@ -259,8 +266,8 @@ export default class WinClipExtension extends Extension {
             this._queueStepId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, preDelayMs, () => {
                 this._queueStepId = 0;
                 this._autoPaster?.sendPasteNow(job.targetWin);
-                // Give target app 75 ms to finish reading the clipboard before overwriting with next queued item
-                this._queueStepId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 75, () => {
+                // Give target app 70 ms to finish reading the clipboard before next queued item
+                this._queueStepId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 70, () => {
                     this._queueStepId = 0;
                     this._drainNextPaste();
                     return GLib.SOURCE_REMOVE;
@@ -272,14 +279,14 @@ export default class WinClipExtension extends Extension {
         if (job.kind === 'gif') {
             this._selectionBridge.claimGif(job.localPath, job.url, ok => {
                 if (ok) {
-                    dispatchKeys(hadGrab ? 110 : 45);
+                    dispatchKeys(55);
                 } else {
                     this._drainNextPaste();
                 }
             });
         } else {
             this._selectionBridge.claimPlainText(job.text, !job.preserveClipboard);
-            dispatchKeys(hadGrab ? 95 : 30);
+            dispatchKeys(28);
         }
     }
 
@@ -330,7 +337,6 @@ export default class WinClipExtension extends Extension {
     }
 
     TriggerPaste() {
-        // Standalone GTK/Rust window fallback needs ~180 ms on Electron/Chrome after hiding
         return this._autoPaster.pasteInto(this._lastFocusedWindow, 180);
     }
 
